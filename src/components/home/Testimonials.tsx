@@ -26,7 +26,7 @@ const TESTIMONIALS: Testimonial[] = [
     rating: 5,
     text: "Plataforma excelente! Sem burocracia, comprei o ingresso para o evento de casa e entrei na portaria só mostrando o celular. Recomendo demais!",
   }, */
-]; 
+];
 
 const getInitials = (name: string) =>
   name
@@ -38,7 +38,11 @@ const getInitials = (name: string) =>
     .toUpperCase();
 
 const Stars = ({ rating }: { rating: number }) => (
-  <div className="flex items-center gap-0.5" role="img" aria-label={`Nota ${rating} de 5`}>
+  <div
+    className="flex items-center gap-0.5"
+    role="img"
+    aria-label={`Nota ${rating} de 5`}
+  >
     {[1, 2, 3, 4, 5].map((n) => (
       <Star
         key={n}
@@ -56,11 +60,15 @@ const Stars = ({ rating }: { rating: number }) => (
 export const Testimonials = () => (
   <section className="mt-14 mb-6" aria-labelledby="testimonials-title">
     <div className="mb-6 text-center md:text-left">
-      <h2 id="testimonials-title" className="text-xl md:text-2xl font-bold text-foreground">
+      <h2
+        id="testimonials-title"
+        className="text-xl md:text-2xl font-bold text-foreground"
+      >
         O que dizem quem usa o EasyTicket
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Produtores e participantes que aprovam nossa experiência de ponta a ponta.
+        Produtores e participantes que aprovam nossa experiência de ponta a
+        ponta.
       </p>
     </div>
     <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -85,7 +93,9 @@ export const Testimonials = () => (
               {getInitials(t.name)}
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">{t.name}</p>
+              <p className="truncate text-sm font-semibold text-foreground">
+                {t.name}
+              </p>
               <span className="mt-0.5 inline-block rounded-full bg-secondary px-2.5 py-0.5 text-xs text-secondary-foreground">
                 {t.eventType}
               </span>
