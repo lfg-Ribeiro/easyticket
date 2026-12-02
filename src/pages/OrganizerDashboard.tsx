@@ -50,7 +50,8 @@ interface EventStats {
 export default function OrganizerDashboard() {
   usePageMeta({
     title: pageTitle("Painel do Organizador"),
-    description: "Acompanhe vendas, participantes, cortesias e comissionados dos seus eventos no EasyTicket.",
+    description:
+      "Acompanhe vendas, participantes, cortesias e comissionados dos seus eventos no EasyTicket.",
     noindex: true,
   });
 
@@ -286,7 +287,10 @@ export default function OrganizerDashboard() {
 
         {/* Sales Chart */}
         <section>
-          <SalesChart />
+          <SalesChart
+            eventIds={myEvents.map((e) => e.id)}
+            eventsLoading={loading}
+          />
         </section>
 
         {/* Participants Table (Com eventos passados como props para o filtro) */}
@@ -298,7 +302,9 @@ export default function OrganizerDashboard() {
         <CourtesySection events={myEvents} />
 
         {/* Atléticas & Comissionados (Roadmap 3.3): links ?ref= e relatório por indicação */}
-        {!loading && myEvents.length > 0 && <AffiliatesSection events={myEvents} />}
+        {!loading && myEvents.length > 0 && (
+          <AffiliatesSection events={myEvents} />
+        )}
 
         {/* My Events */}
         <section>

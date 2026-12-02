@@ -19,32 +19,85 @@ interface ChartDataPoint {
   receita: number;
 }
 
-export function SalesChart() {
+interface SalesChartProps {
+  eventIds?: string[];
+  eventsLoading?: boolean;
+}
+
+export function SalesChart({
+  eventIds,
+  eventsLoading = false,
+}: SalesChartProps) {
   const [period, setPeriod] = useState<Period>("7d");
   const [data, setData] = useState<ChartDataPoint[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const eventIdsKey = eventIds ? eventIds.join(",") : "all";
+
   useEffect(() => {
+    if (eventsLoading) {
+      setLoading(true);
+      return;
+    }
+
     const fetchData = async () => {
       setLoading(true);
       const now = new Date();
+      const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+      const hourLabels = [
+        "00h",
+        "03h",
+        "06h",
+        "09h",
+        "12h",
+        "15h",
+        "18h",
+        "21h",
+      ];
+
+      // Se o produtor não possui nenhum evento vinculado, retorna gráfico zerado
+      if (eventIds && eventIds.length === 0) {
+        if (period === "7d") {
+          const startDate = new Date(now);
+          startDate.setDate(startDate.getDate() - 6);
+          const empty7d: ChartDataPoint[] = [];
+          for (let i = 0; i < 7; i++) {
+            const d = new Date(startDate);
+            d.setDate(d.getDate() + i);
+            empty7d.push({
+              label: dayNames[d.getDay()],
+              vendas: 0,
+              receita: 0,
+            });
+          }
+          setData(empty7d);
+        } else {
+          setData(
+            hourLabels.map((label) => ({ label, vendas: 0, receita: 0 })),
+          );
+        }
+        setLoading(false);
+        return;
+      }
 
       if (period === "7d") {
         const startDate = new Date(now);
         startDate.setDate(startDate.getDate() - 6);
         startDate.setHours(0, 0, 0, 0);
 
-        const { data: rows, error } = await supabase.rpc("get_sales_by_day", {
-          start_date: startDate.toISOString(),
-          end_date: new Date(now.getTime() + 86400000).toISOString(),
-        });
+        const { data: rows, error } = await (supabase.rpc as any)(
+          "get_sales_by_day",
+          {
+            start_date: startDate.toISOString(),
+            end_date: new Date(now.getTime() + 86400000).toISOString(),
+            p_event_ids: eventIds ?? null,
+          },
+        );
 
         if (error) {
           console.error("SalesChart 7d error:", error);
           setData([]);
         } else {
-          const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-          // Build all 7 days
           const mapped: ChartDataPoint[] = [];
           for (let i = 0; i < 7; i++) {
             const d = new Date(startDate);
@@ -65,28 +118,21 @@ export function SalesChart() {
         const startDate = new Date(now);
         startDate.setHours(0, 0, 0, 0);
 
-        const { data: rows, error } = await supabase.rpc("get_sales_by_hour", {
-          start_date: startDate.toISOString(),
-          end_date: now.toISOString(),
-        });
+        const { data: rows, error } = await (supabase.rpc as any)(
+          "get_sales_by_hour",
+          {
+            start_date: startDate.toISOString(),
+            end_date: now.toISOString(),
+            p_event_ids: eventIds ?? null,
+          },
+        );
 
         if (error) {
           console.error("SalesChart 24h error:", error);
           setData([]);
         } else {
-          const hourLabels = [
-            "00h",
-            "03h",
-            "06h",
-            "09h",
-            "12h",
-            "15h",
-            "18h",
-            "21h",
-          ];
           const mapped: ChartDataPoint[] = hourLabels.map((label) => {
             const hour = parseInt(label);
-            // Aggregate 3-hour blocks
             const block =
               (rows as any[])?.filter(
                 (r: any) => r.sale_hour >= hour && r.sale_hour < hour + 3,
@@ -110,7 +156,7 @@ export function SalesChart() {
     };
 
     fetchData();
-  }, [period]);
+  }, [period, eventIdsKey, eventsLoading]);
 
   return (
     <div className="bg-card rounded-2xl shadow-card p-5 md:p-6">
