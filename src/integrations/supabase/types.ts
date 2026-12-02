@@ -23,6 +23,7 @@ export type Database = {
           name: string
           ref_code: string
         }
+        ComputedFields: never
         Insert: {
           commission_percent?: number
           created_at?: string
@@ -55,6 +56,7 @@ export type Database = {
           event_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           capi_token?: string | null
           event_id: string
@@ -82,6 +84,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_id: string
@@ -125,6 +128,7 @@ export type Database = {
           updated_at: string
           venue: string
         }
+        ComputedFields: never
         Insert: {
           category?: string
           cover_image_url?: string | null
@@ -191,6 +195,7 @@ export type Database = {
           total_amount: number
           transaction_id: string | null
         }
+        ComputedFields: never
         Insert: {
           buyer_cpf?: string | null
           buyer_email: string
@@ -258,6 +263,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           auth_id: string
           cpf?: string | null
@@ -293,6 +299,7 @@ export type Database = {
           status: string
           total_quantity: number
         }
+        ComputedFields: never
         Insert: {
           available_quantity?: number
           created_at?: string
@@ -347,6 +354,7 @@ export type Database = {
           qr_code: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           batch_id?: string | null
           check_in_status?: string
@@ -416,6 +424,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -445,7 +454,10 @@ export type Database = {
         Args: { _event_id: string }
         Returns: boolean
       }
-      cleanup_expired_orders: { Args: never; Returns: Json }
+      cleanup_expired_orders: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       consume_batch_tickets: {
         Args: { p_batch_id: string; p_quantity: number }
         Returns: Json
@@ -455,22 +467,48 @@ export type Database = {
         Args: { p_event_id: string; p_ref_code: string }
         Returns: string
       }
-      get_sales_by_day: {
-        Args: { end_date: string; start_date: string }
-        Returns: {
-          revenue: number
-          sale_date: string
-          tickets_sold: number
-        }[]
-      }
-      get_sales_by_hour: {
-        Args: { end_date: string; start_date: string }
-        Returns: {
-          revenue: number
-          sale_hour: number
-          tickets_sold: number
-        }[]
-      }
+      get_sales_by_day:
+        | {
+            Args: { end_date: string; start_date: string }
+            Returns: {
+              revenue: number
+              sale_date: string
+              tickets_sold: number
+            }[]
+          }
+        | {
+            Args: {
+              end_date: string
+              p_event_ids?: string[]
+              start_date: string
+            }
+            Returns: {
+              revenue: number
+              sale_date: string
+              tickets_sold: number
+            }[]
+          }
+      get_sales_by_hour:
+        | {
+            Args: { end_date: string; start_date: string }
+            Returns: {
+              revenue: number
+              sale_hour: number
+              tickets_sold: number
+            }[]
+          }
+        | {
+            Args: {
+              end_date: string
+              p_event_ids?: string[]
+              start_date: string
+            }
+            Returns: {
+              revenue: number
+              sale_hour: number
+              tickets_sold: number
+            }[]
+          }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -491,8 +529,8 @@ export type Database = {
       }
       is_event_organizer: { Args: { _event_id: string }; Returns: boolean }
       is_event_producer: { Args: { _event_id: string }; Returns: boolean }
-      is_platform_admin: { Args: never; Returns: boolean }
-      is_platform_owner: { Args: never; Returns: boolean }
+      is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_platform_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_valid_cpf: { Args: { p_cpf: string }; Returns: boolean }
       issue_admin_courtesy: {
         Args: {
@@ -515,7 +553,7 @@ export type Database = {
         Returns: Json
       }
       list_admin_courtesy_events: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           event_date: string
           id: string
@@ -523,7 +561,10 @@ export type Database = {
           title: string
         }[]
       }
-      platform_owner_emails: { Args: never; Returns: string[] }
+      platform_owner_emails: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       resolve_courtesy_holder: {
         Args: { p_cpf: string; p_email: string }
         Returns: string

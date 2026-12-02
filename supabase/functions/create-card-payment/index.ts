@@ -1,3 +1,4 @@
+import { getOrCreateSilentCustomer } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
@@ -133,28 +134,19 @@ serve(async (req) => {
       );
     }
 
-    // 1. Create or find customer
-    const cleanCpf = customer_cpf.replace(/\D/g, "");
-    const customerRes = await fetch(`${baseUrl}/customers`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", access_token: asaasApiKey },
-      body: JSON.stringify({
-        name: customer_name,
-        cpfCnpj: cleanCpf,
-        email: customer_email || undefined,
-      }),
+    // 1. Find or create customer (notifications disabled)
+    const customerResult = await getOrCreateSilentCustomer({
+      baseUrl, apiKey: asaasApiKey, cpf: customer_cpf, name: customer_name,
+      email: customer_email, mobilePhone: customer_phone,
     });
-
-    const customerData = await customerRes.json();
-    const customerId = customerData.id;
-    if (!customerRes.ok || !customerId) {
-      console.error("Asaas customer error:", customerData);
-      const asaasMsg = customerData?.errors?.[0]?.description || "Falha ao validar cliente no Asaas";
+    if (!customerResult.ok) {
       return new Response(
-        JSON.stringify({ error: `Asaas: ${asaasMsg}` }),
+        JSON.stringify({ error: `Asaas: ${customerResult.message}` }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+    const customerId = customerResult.id;
+    const cleanCpf = customer_cpf.replace(/\D/g, "");
 
     // 2. Create credit card payment
     const today = new Date().toISOString().split("T")[0];
