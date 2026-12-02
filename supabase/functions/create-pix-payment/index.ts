@@ -1,3 +1,4 @@
+import { getOrCreateSilentCustomer } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -34,31 +35,18 @@ serve(async (req) => {
       // ── Real Asaas Integration ──
 
       // 1. Create or find customer
-      const cleanCpf = customer_cpf.replace(/\D/g, "");
-      const customerRes = await fetch(`${baseUrl}/customers`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          access_token: asaasApiKey,
-        },
-        body: JSON.stringify({
-          name: customer_name,
-          cpfCnpj: cleanCpf,
-        }),
-      });
+      const customerResult = await getOrCreateSilentCustomer({
+      baseUrl, apiKey: asaasApiKey, cpf: customer_cpf, name: customer_name,
+    });
+    if (!customerResult.ok) {
+      return new Response(
+        JSON.stringify({ error: `Asaas: ${customerResult.message}` }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const customerId = customerResult.id;
 
-      const customerData = await customerRes.json();
-      const customerId = customerData.id;
-      if (!customerRes.ok || !customerId) {
-        console.error("Asaas customer error:", customerData);
-        const asaasMsg = customerData?.errors?.[0]?.description || "Falha ao validar cliente no Asaas";
-        return new Response(
-          JSON.stringify({ error: `Asaas: ${asaasMsg}` }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-
-      // 2. Create PIX payment
+    // 2. Create PIX payment
       const today = new Date().toISOString().split("T")[0];
 
       const paymentRes = await fetch(`${baseUrl}/payments`, {
