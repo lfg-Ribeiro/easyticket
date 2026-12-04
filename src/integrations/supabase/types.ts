@@ -196,7 +196,7 @@ export type Database = {
           order_id: string
           quantity: number
           sector_name?: string
-          unit_price?: number
+          unit_price: number
         }
         Update: {
           batch_id?: string | null
@@ -210,6 +210,20 @@ export type Database = {
           unit_price?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "order_items_batch_id_fkey"
+            columns: ["batch_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "order_items_order_id_fkey"
             columns: ["order_id"]
@@ -499,6 +513,10 @@ export type Database = {
     }
     Functions: {
       activate_batch: { Args: { p_batch_id: string }; Returns: Json }
+      after_batch_stock_change: {
+        Args: { p_batch_id: string }
+        Returns: undefined
+      }
       attach_order_referral: {
         Args: { p_order_id: string; p_referred_by: string }
         Returns: boolean
@@ -512,61 +530,39 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
-      current_sector_batch_id: {
-        Args: { p_event_id: string; p_sector_name: string }
-        Returns: string
-      }
       consume_batch_tickets: {
         Args: { p_batch_id: string; p_quantity: number }
         Returns: Json
       }
+      current_sector_batch_id: {
+        Args: { p_event_id: string; p_sector_name: string }
+        Returns: string
+      }
       generate_ticket_qr: { Args: { p_index?: number }; Returns: string }
+      generate_unique_event_slug: {
+        Args: { p_id?: string; p_title: string }
+        Returns: string
+      }
       get_affiliate_name: {
         Args: { p_event_id: string; p_ref_code: string }
         Returns: string
       }
-      get_sales_by_day:
-        | {
-            Args: { end_date: string; start_date: string }
-            Returns: {
-              revenue: number
-              sale_date: string
-              tickets_sold: number
-            }[]
-          }
-        | {
-            Args: {
-              end_date: string
-              p_event_ids?: string[]
-              start_date: string
-            }
-            Returns: {
-              revenue: number
-              sale_date: string
-              tickets_sold: number
-            }[]
-          }
-      get_sales_by_hour:
-        | {
-            Args: { end_date: string; start_date: string }
-            Returns: {
-              revenue: number
-              sale_hour: number
-              tickets_sold: number
-            }[]
-          }
-        | {
-            Args: {
-              end_date: string
-              p_event_ids?: string[]
-              start_date: string
-            }
-            Returns: {
-              revenue: number
-              sale_hour: number
-              tickets_sold: number
-            }[]
-          }
+      get_sales_by_day: {
+        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
+        Returns: {
+          revenue: number
+          sale_date: string
+          tickets_sold: number
+        }[]
+      }
+      get_sales_by_hour: {
+        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
+        Returns: {
+          revenue: number
+          sale_hour: number
+          tickets_sold: number
+        }[]
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -587,6 +583,7 @@ export type Database = {
       }
       is_event_organizer: { Args: { _event_id: string }; Returns: boolean }
       is_event_producer: { Args: { _event_id: string }; Returns: boolean }
+      is_order_buyer: { Args: { p_order_id: string }; Returns: boolean }
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_valid_cpf: { Args: { p_cpf: string }; Returns: boolean }
@@ -619,14 +616,33 @@ export type Database = {
           title: string
         }[]
       }
+      normalize_sector_name: { Args: { p_name: string }; Returns: string }
       platform_owner_emails: {
         Args: Record<PropertyKey, never>
         Returns: string[]
+      }
+      reissue_order_tickets: {
+        Args: { p_order_id: string; p_user_id?: string }
+        Returns: Json
+      }
+      release_order_items: { Args: { p_order_id: string }; Returns: number }
+      reserve_order_items: {
+        Args: {
+          p_holder_cpf?: string
+          p_holder_email: string
+          p_holder_name: string
+          p_items: Json
+          p_max_tickets?: number
+          p_order_id: string
+          p_user_id?: string
+        }
+        Returns: Json
       }
       resolve_courtesy_holder: {
         Args: { p_cpf: string; p_email: string }
         Returns: string
       }
+      slugify_event_title: { Args: { input: string }; Returns: string }
       transfer_ticket: {
         Args: { p_new_cpf: string; p_ticket_id: string }
         Returns: Json
