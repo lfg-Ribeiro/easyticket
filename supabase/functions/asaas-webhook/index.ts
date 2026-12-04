@@ -185,7 +185,7 @@ serve(async (req) => {
         .from("order_items")
         .select("item_type, sector_name, quantity, combo_title, auto_partner_ticket, partner_instructions")
         .eq("order_id", order.id);
-      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[c]!));
+      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
       const sectorTotals = new Map<string, number>();
       for (const it of items || []) {
         const title = String(it.combo_title ?? "").trim();
