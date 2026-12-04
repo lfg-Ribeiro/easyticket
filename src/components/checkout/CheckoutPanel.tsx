@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CreditCard, QrCode, Copy, Check, Shield, Timer, RefreshCw } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  CreditCard,
+  QrCode,
+  Copy,
+  Check,
+  Shield,
+  Timer,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +38,10 @@ import type { Event } from "@/types/event";
 import { isPaymentConfirmed } from "@/lib/payment-status";
 import { getMetaBrowserIds, trackMetaEvent } from "@/lib/metaPixel";
 import { useSectorCart } from "@/hooks/useSectorCart";
-import { CheckoutSummary, SectorTicketSelector } from "@/components/checkout/SectorTicketSelector";
+import {
+  CheckoutSummary,
+  SectorTicketSelector,
+} from "@/components/checkout/SectorTicketSelector";
 import { describeCart, toCheckoutItems } from "@/lib/sectors";
 import { getFunctionErrorMessage } from "@/lib/functionError";
 
@@ -63,7 +74,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     cpf: "",
     phone: "",
   });
-  const { errors, setErrors, revalidate, clearErrors } = useFieldErrors<CheckoutField>();
+  const { errors, setErrors, revalidate, clearErrors } =
+    useFieldErrors<CheckoutField>();
   const rootRef = useRef<HTMLDivElement>(null);
   const [cardData, setCardData] = useState({
     number: "",
@@ -80,8 +92,10 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
   const total = cart.total;
 
   const formatCurrency = (value: number) =>
-    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
-
+    new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    }).format(value);
 
   const formatCPF = (value: string) => {
     const numbers = value.replace(/\D/g, "").slice(0, 11);
@@ -94,12 +108,20 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
   /** Aplica a máscara, atualiza o valor e remove o erro assim que a correção for válida. */
   const handleBuyerChange = (field: BuyerField, rawValue: string) => {
     const value =
-      field === "cpf" ? formatCPF(rawValue) : field === "phone" ? formatPhone(rawValue) : rawValue;
+      field === "cpf"
+        ? formatCPF(rawValue)
+        : field === "phone"
+          ? formatPhone(rawValue)
+          : rawValue;
     setFormData((prev) => ({ ...prev, [field]: value }));
     revalidate(field, buyerValidators[field](value));
   };
 
-  const handleCardChange = (field: CardField, key: keyof CardValues, value: string) => {
+  const handleCardChange = (
+    field: CardField,
+    key: keyof CardValues,
+    value: string,
+  ) => {
     const next = { ...cardData, [key]: value };
     setCardData(next);
     revalidate(field, cardValidators[field](next));
@@ -107,7 +129,10 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
 
   /** Valida os dados do comprador (e do cartão, se for o caso) e leva o foco ao primeiro campo inválido. */
   const runValidation = (includeCard: boolean) => {
-    const next = { ...validateBuyer(formData), ...(includeCard ? validateCard(cardData) : {}) };
+    const next = {
+      ...validateBuyer(formData),
+      ...(includeCard ? validateCard(cardData) : {}),
+    };
     setErrors(next);
     if (Object.keys(next).length > 0) {
       focusFirstInvalid(rootRef.current);
@@ -119,7 +144,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
   const createCheckout = async () => {
     const items = toCheckoutItems(cart);
     // Evento montado sem o id do lote (formato antigo): o servidor escolhe o lote à venda
-    const serverPicksBatch = items.length === 0 && sectorCart.single && quantity > 0;
+    const serverPicksBatch =
+      items.length === 0 && sectorCart.single && quantity > 0;
     if (quantity === 0 || (items.length === 0 && !serverPicksBatch)) {
       throw new Error("Selecione pelo menos um ingresso.");
     }
@@ -156,7 +182,13 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     });
 
     if (error || data?.error) {
-      throw new Error(await getFunctionErrorMessage(error, data, "Não foi possível reservar seus ingressos. Tente novamente."));
+      throw new Error(
+        await getFunctionErrorMessage(
+          error,
+          data,
+          "Não foi possível reservar seus ingressos. Tente novamente.",
+        ),
+      );
     }
 
     // Grava a indicação (?ref=) no pedido logo após criá-lo, antes do pagamento. Não bloqueia a compra.
@@ -165,7 +197,12 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     return data;
   };
 
-  const navigateToSuccess = (txn: string, ordId?: string, pmtId?: string, qrCode?: string) => {
+  const navigateToSuccess = (
+    txn: string,
+    ordId?: string,
+    pmtId?: string,
+    qrCode?: string,
+  ) => {
     const params = new URLSearchParams({
       eventId: event.id,
       name: formData.name,
@@ -177,7 +214,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     if (ordId || pixOrderId) params.set("orderId", ordId || pixOrderId);
     if (qrCode) params.set("qrCode", qrCode);
     params.set("total", total.toFixed(2));
-    const batchLabel = describeCart(cart) || cart.lines[0]?.batchName || event.activeBatchName;
+    const batchLabel =
+      describeCart(cart) || cart.lines[0]?.batchName || event.activeBatchName;
     if (batchLabel) params.set("batch", batchLabel);
     navigate(`/purchase-success?${params.toString()}`);
   };
@@ -196,14 +234,17 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       setPixTicketQrCode(firstQr);
 
       // 2. Generate PIX via Asaas
-      const { data, error } = await supabase.functions.invoke("create-pix-payment", {
-        body: {
-          amount: Number(checkoutResult.order?.total_amount ?? total),
-          customer_cpf: formData.cpf,
-          customer_name: formData.name,
-          order_id: orderId,
+      const { data, error } = await supabase.functions.invoke(
+        "create-pix-payment",
+        {
+          body: {
+            amount: Number(checkoutResult.order?.total_amount ?? total),
+            customer_cpf: formData.cpf,
+            customer_name: formData.name,
+            order_id: orderId,
+          },
         },
-      });
+      );
       const asaasError = data?.error || (error as any)?.message;
       if (asaasError) {
         toast({ title: asaasError, variant: "destructive" });
@@ -248,22 +289,38 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     });
     toast({ title: `📧 E-mail de confirmação enviado para ${formData.email}` });
     const firstQrCode = result.tickets?.[0]?.qr_code || "";
-    navigateToSuccess(result.transaction_id, result.order?.id, undefined, firstQrCode);
+    navigateToSuccess(
+      result.transaction_id,
+      result.order?.id,
+      undefined,
+      firstQrCode,
+    );
   };
 
   const handleJaPaguei = async () => {
     if (!pixPaymentId) return;
     setIsCheckingPayment(true);
     try {
-      const { data, error } = await supabase.functions.invoke("check-payment-status", {
-        body: { payment_id: pixPaymentId, order_id: pixOrderId },
-      });
+      const { data, error } = await supabase.functions.invoke(
+        "check-payment-status",
+        {
+          body: { payment_id: pixPaymentId, order_id: pixOrderId },
+        },
+      );
       if (error) throw error;
       if (isPaymentConfirmed(data)) {
         toast({ title: "Pagamento confirmado! 🎉" });
-        navigateToSuccess(pixTransactionId, pixOrderId, pixPaymentId, pixTicketQrCode);
+        navigateToSuccess(
+          pixTransactionId,
+          pixOrderId,
+          pixPaymentId,
+          pixTicketQrCode,
+        );
       } else {
-        toast({ title: "Pagamento ainda não confirmado. Aguarde alguns instantes.", variant: "destructive" });
+        toast({
+          title: "Pagamento ainda não confirmado. Aguarde alguns instantes.",
+          variant: "destructive",
+        });
       }
     } catch {
       toast({ title: "Erro ao verificar pagamento", variant: "destructive" });
@@ -274,7 +331,12 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
 
   const handleConfirmPayment = async () => {
     // PIX: order already created, just navigate to success page for polling
-    navigateToSuccess(pixTransactionId, pixOrderId, pixPaymentId, pixTicketQrCode);
+    navigateToSuccess(
+      pixTransactionId,
+      pixOrderId,
+      pixPaymentId,
+      pixTicketQrCode,
+    );
   };
 
   const formatCardNumber = (value: string) => {
@@ -288,7 +350,6 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     return nums;
   };
 
-
   const handleCardPayment = async () => {
     if (!runValidation(true)) return;
     setStep("processing");
@@ -300,24 +361,27 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
 
       // 2. Process card payment via Asaas
       const expiryParts = cardData.expiry.split("/");
-      const { data, error } = await supabase.functions.invoke("create-card-payment", {
-        body: {
-          amount: Number(checkoutResult.order?.total_amount ?? total),
-          customer_cpf: formData.cpf,
-          customer_name: formData.name,
-          customer_email: formData.email,
-          customer_phone: formData.phone,
-          holder_name: cardData.holderName,
-          number: cardData.number.replace(/\D/g, ""),
-          expiry_month: expiryParts[0],
-          expiry_year: `20${expiryParts[1]}`,
-          ccv: cardData.cvv,
-          event_id: event.id,
-          quantity,
-          buyer_cpf: formData.cpf,
-          order_id: orderId,
+      const { data, error } = await supabase.functions.invoke(
+        "create-card-payment",
+        {
+          body: {
+            amount: Number(checkoutResult.order?.total_amount ?? total),
+            customer_cpf: formData.cpf,
+            customer_name: formData.name,
+            customer_email: formData.email,
+            customer_phone: formData.phone,
+            holder_name: cardData.holderName,
+            number: cardData.number.replace(/\D/g, ""),
+            expiry_month: expiryParts[0],
+            expiry_year: `20${expiryParts[1]}`,
+            ccv: cardData.cvv,
+            event_id: event.id,
+            quantity,
+            buyer_cpf: formData.cpf,
+            order_id: orderId,
+          },
         },
-      });
+      );
 
       const asaasError = data?.error || (error as any)?.message;
       if (asaasError && !data?.confirmed) {
@@ -337,7 +401,10 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
           .maybeSingle();
         navigateToSuccess(txnId, orderId, undefined, ticketData?.qr_code || "");
       } else {
-        toast({ title: "Pagamento não aprovado. Verifique os dados do cartão.", variant: "destructive" });
+        toast({
+          title: "Pagamento não aprovado. Verifique os dados do cartão.",
+          variant: "destructive",
+        });
         setStep("form");
       }
     } catch (err: any) {
@@ -351,13 +418,18 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     return (
       <div className="bg-card rounded-2xl shadow-elevated p-6 text-center py-16 space-y-4">
         <div className="w-16 h-16 mx-auto rounded-full border-4 border-primary border-t-transparent animate-spin" />
-        <p className="text-lg font-semibold text-foreground">Processando pagamento...</p>
+        <p className="text-lg font-semibold text-foreground">
+          Processando pagamento...
+        </p>
       </div>
     );
   }
 
   return (
-    <div ref={rootRef} className="bg-card rounded-2xl shadow-elevated p-6 space-y-5 sticky top-24">
+    <div
+      ref={rootRef}
+      className="bg-card rounded-2xl shadow-elevated p-6 space-y-5 sticky top-24"
+    >
       <h2 className="text-xl font-bold text-foreground">Finalizar Compra</h2>
 
       {/* Event Mini Summary */}
@@ -368,7 +440,9 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
           className="w-14 h-14 rounded-lg object-cover"
         />
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-foreground text-sm line-clamp-1">{event.title}</h3>
+          <h3 className="font-semibold text-foreground text-sm line-clamp-1">
+            {event.title}
+          </h3>
           <p className="text-xs text-muted-foreground">{event.venue}</p>
         </div>
       </div>
@@ -376,25 +450,41 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       <ReferralBadge eventId={event.id} />
 
       {/* Ingressos: setor(es), lote atual e quantidade */}
-      <SectorTicketSelector cart={sectorCart} showRemaining={event.showRemainingTickets} locked={pixGenerated} />
+      <SectorTicketSelector
+        cart={sectorCart}
+        showRemaining={event.showRemainingTickets}
+        locked={pixGenerated}
+      />
 
       {/* Guest Checkout Form */}
-      <BuyerFields idPrefix="p" values={formData} errors={errors} onChange={handleBuyerChange} />
+      <BuyerFields
+        idPrefix="p"
+        values={formData}
+        errors={errors}
+        onChange={handleBuyerChange}
+      />
 
       {/* Payment Method */}
       <div className="space-y-3">
         <h3 className="font-semibold text-foreground">Pagamento</h3>
         <div className="grid grid-cols-2 gap-3">
           <button
-            onClick={() => { setPaymentMethod("pix"); setPixGenerated(false); }}
+            onClick={() => {
+              setPaymentMethod("pix");
+              setPixGenerated(false);
+            }}
             className={`p-3 rounded-xl border-2 transition-all flex items-center justify-center gap-2 ${
               paymentMethod === "pix"
                 ? "border-primary bg-primary/5"
                 : "border-border hover:border-primary/50"
             }`}
           >
-            <QrCode className={`h-5 w-5 ${paymentMethod === "pix" ? "text-primary" : "text-muted-foreground"}`} />
-            <span className={`text-sm font-medium ${paymentMethod === "pix" ? "text-primary" : "text-foreground"}`}>
+            <QrCode
+              className={`h-5 w-5 ${paymentMethod === "pix" ? "text-primary" : "text-muted-foreground"}`}
+            />
+            <span
+              className={`text-sm font-medium ${paymentMethod === "pix" ? "text-primary" : "text-foreground"}`}
+            >
               PIX
             </span>
           </button>
@@ -406,8 +496,12 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
                 : "border-border hover:border-primary/50"
             }`}
           >
-            <CreditCard className={`h-5 w-5 ${paymentMethod === "card" ? "text-primary" : "text-muted-foreground"}`} />
-            <span className={`text-sm font-medium ${paymentMethod === "card" ? "text-primary" : "text-foreground"}`}>
+            <CreditCard
+              className={`h-5 w-5 ${paymentMethod === "card" ? "text-primary" : "text-muted-foreground"}`}
+            />
+            <span
+              className={`text-sm font-medium ${paymentMethod === "card" ? "text-primary" : "text-foreground"}`}
+            >
               Cartão
             </span>
           </button>
@@ -417,11 +511,19 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
         {paymentMethod === "card" && (
           <div className="space-y-3 pt-2">
             <div>
-              <Label htmlFor="cardNumber" className="text-sm">Número do Cartão</Label>
+              <Label htmlFor="cardNumber" className="text-sm">
+                Número do Cartão
+              </Label>
               <Input
                 id="cardNumber"
                 value={cardData.number}
-                onChange={(e) => handleCardChange("cardNumber", "number", formatCardNumber(e.target.value))}
+                onChange={(e) =>
+                  handleCardChange(
+                    "cardNumber",
+                    "number",
+                    formatCardNumber(e.target.value),
+                  )
+                }
                 placeholder="0000 0000 0000 0000"
                 className={cn("mt-1", errorClass(errors.cardNumber))}
                 maxLength={19}
@@ -431,11 +533,19 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
               <FieldError id="cardNumber" message={errors.cardNumber} />
             </div>
             <div>
-              <Label htmlFor="holderName" className="text-sm">Nome no Cartão</Label>
+              <Label htmlFor="holderName" className="text-sm">
+                Nome no Cartão
+              </Label>
               <Input
                 id="holderName"
                 value={cardData.holderName}
-                onChange={(e) => handleCardChange("holderName", "holderName", e.target.value.toUpperCase())}
+                onChange={(e) =>
+                  handleCardChange(
+                    "holderName",
+                    "holderName",
+                    e.target.value.toUpperCase(),
+                  )
+                }
                 placeholder="NOME COMO NO CARTÃO"
                 className={cn("mt-1", errorClass(errors.holderName))}
                 aria-invalid={errors.holderName ? true : undefined}
@@ -445,11 +555,19 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label htmlFor="expiry" className="text-sm">Validade</Label>
+                <Label htmlFor="expiry" className="text-sm">
+                  Validade
+                </Label>
                 <Input
                   id="expiry"
                   value={cardData.expiry}
-                  onChange={(e) => handleCardChange("expiry", "expiry", formatExpiry(e.target.value))}
+                  onChange={(e) =>
+                    handleCardChange(
+                      "expiry",
+                      "expiry",
+                      formatExpiry(e.target.value),
+                    )
+                  }
                   placeholder="MM/AA"
                   className={cn("mt-1", errorClass(errors.expiry))}
                   maxLength={5}
@@ -459,11 +577,19 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
                 <FieldError id="expiry" message={errors.expiry} />
               </div>
               <div>
-                <Label htmlFor="cvv" className="text-sm">CVV</Label>
+                <Label htmlFor="cvv" className="text-sm">
+                  CVV
+                </Label>
                 <Input
                   id="cvv"
                   value={cardData.cvv}
-                  onChange={(e) => handleCardChange("cvv", "cvv", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  onChange={(e) =>
+                    handleCardChange(
+                      "cvv",
+                      "cvv",
+                      e.target.value.replace(/\D/g, "").slice(0, 4),
+                    )
+                  }
                   placeholder="123"
                   className={cn("mt-1", errorClass(errors.cvv))}
                   maxLength={4}
@@ -499,26 +625,33 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
             ) : (
               <div className="space-y-3 animate-fade-in">
                 {/* Countdown Timer */}
-                <div className={`flex items-center justify-center gap-2 p-2.5 rounded-lg text-sm font-semibold ${
-                  countdown.isExpired
-                    ? "bg-destructive/10 text-destructive"
-                    : countdown.secondsLeft <= 120
-                    ? "bg-destructive/10 text-destructive"
-                    : "bg-primary/10 text-primary"
-                }`}>
+                <div
+                  className={`flex items-center justify-center gap-2 p-2.5 rounded-lg text-sm font-semibold ${
+                    countdown.isExpired
+                      ? "bg-destructive/10 text-destructive"
+                      : countdown.secondsLeft <= 120
+                        ? "bg-destructive/10 text-destructive"
+                        : "bg-primary/10 text-primary"
+                  }`}
+                >
                   <Timer className="h-4 w-4" />
                   {countdown.isExpired
                     ? "Tempo esgotado! Gere um novo código."
-                    : `Reservado por ${countdown.formatted}. Complete o pagamento.`
-                  }
+                    : `Reservado por ${countdown.formatted}. Complete o pagamento.`}
                 </div>
 
                 <div className="bg-secondary p-4 rounded-xl flex flex-col items-center">
-                  <div className={`w-40 h-40 rounded-lg flex items-center justify-center mb-3 transition-all duration-500 ${
-                    countdown.isExpired ? "blur-md opacity-50" : ""
-                  }`}>
+                  <div
+                    className={`w-40 h-40 rounded-lg flex items-center justify-center mb-3 transition-all duration-500 ${
+                      countdown.isExpired ? "blur-md opacity-50" : ""
+                    }`}
+                  >
                     {qrCodeImage ? (
-                      <img src={qrCodeImage} alt="QR Code PIX" className="w-full h-full rounded-lg" />
+                      <img
+                        src={qrCodeImage}
+                        alt="QR Code PIX"
+                        className="w-full h-full rounded-lg"
+                      />
                     ) : (
                       <div className="w-full h-full bg-foreground rounded-lg flex items-center justify-center">
                         <div className="grid grid-cols-8 gap-0.5 p-1">
@@ -571,7 +704,11 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       </div>
 
       {/* Price Summary */}
-      <CheckoutSummary cart={cart} single={sectorCart.single} feeAbsorbed={event.feeAbsorbed} />
+      <CheckoutSummary
+        cart={cart}
+        single={sectorCart.single}
+        feeAbsorbed={event.feeAbsorbed}
+      />
 
       {/* Action Button */}
       <div className="space-y-3">
@@ -620,6 +757,28 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
           <Shield className="h-3.5 w-3.5" />
           <span>Pagamento 100% seguro</span>
         </div>
+
+        <p className="text-[11px] text-center text-muted-foreground leading-relaxed">
+          Ao finalizar a compra, você concorda com os{" "}
+          <Link
+            to="/termos"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-foreground"
+          >
+            Termos de Uso
+          </Link>{" "}
+          e a{" "}
+          <Link
+            to="/privacidade"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-foreground"
+          >
+            Política de Privacidade
+          </Link>{" "}
+          da EasyTicket.
+        </p>
       </div>
     </div>
   );

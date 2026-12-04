@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CreditCard, QrCode, Copy, Check, X, Timer, RefreshCw } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  CreditCard,
+  QrCode,
+  Copy,
+  Check,
+  X,
+  Timer,
+  RefreshCw,
+} from "lucide-react";
 import {
   Drawer,
   DrawerClose,
@@ -37,7 +45,10 @@ import type { Event } from "@/types/event";
 import { isPaymentConfirmed } from "@/lib/payment-status";
 import { getMetaBrowserIds, trackMetaEvent } from "@/lib/metaPixel";
 import { useSectorCart } from "@/hooks/useSectorCart";
-import { CheckoutSummary, SectorTicketSelector } from "@/components/checkout/SectorTicketSelector";
+import {
+  CheckoutSummary,
+  SectorTicketSelector,
+} from "@/components/checkout/SectorTicketSelector";
 import { describeCart, toCheckoutItems } from "@/lib/sectors";
 import { getFunctionErrorMessage } from "@/lib/functionError";
 
@@ -51,7 +62,11 @@ type PaymentMethod = "card" | "pix";
 type CheckoutField = BuyerField | CardField;
 type CheckoutStep = "quantity" | "payment" | "processing";
 
-export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProps) {
+export function CheckoutDrawer({
+  event,
+  open,
+  onOpenChange,
+}: CheckoutDrawerProps) {
   const navigate = useNavigate();
   const [step, setStep] = useState<CheckoutStep>("quantity");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
@@ -71,7 +86,8 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
     cpf: "",
     phone: "",
   });
-  const { errors, setErrors, revalidate, clearErrors } = useFieldErrors<CheckoutField>();
+  const { errors, setErrors, revalidate, clearErrors } =
+    useFieldErrors<CheckoutField>();
   const rootRef = useRef<HTMLDivElement>(null);
   const [cardData, setCardData] = useState({
     number: "",
@@ -88,8 +104,10 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
   const total = cart.total;
 
   const formatCurrency = (value: number) =>
-    new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
-
+    new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    }).format(value);
 
   const formatCPF = (value: string) => {
     const numbers = value.replace(/\D/g, "").slice(0, 11);
@@ -102,12 +120,20 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
   /** Aplica a máscara, atualiza o valor e remove o erro assim que a correção for válida. */
   const handleBuyerChange = (field: BuyerField, rawValue: string) => {
     const value =
-      field === "cpf" ? formatCPF(rawValue) : field === "phone" ? formatPhone(rawValue) : rawValue;
+      field === "cpf"
+        ? formatCPF(rawValue)
+        : field === "phone"
+          ? formatPhone(rawValue)
+          : rawValue;
     setFormData((prev) => ({ ...prev, [field]: value }));
     revalidate(field, buyerValidators[field](value));
   };
 
-  const handleCardChange = (field: CardField, key: keyof CardValues, value: string) => {
+  const handleCardChange = (
+    field: CardField,
+    key: keyof CardValues,
+    value: string,
+  ) => {
     const next = { ...cardData, [key]: value };
     setCardData(next);
     revalidate(field, cardValidators[field](next));
@@ -115,7 +141,10 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
 
   /** Valida os dados do comprador (e do cartão, se for o caso) e leva o foco ao primeiro campo inválido. */
   const runValidation = (includeCard: boolean) => {
-    const next = { ...validateBuyer(formData), ...(includeCard ? validateCard(cardData) : {}) };
+    const next = {
+      ...validateBuyer(formData),
+      ...(includeCard ? validateCard(cardData) : {}),
+    };
     setErrors(next);
     if (Object.keys(next).length > 0) {
       focusFirstInvalid(rootRef.current);
@@ -127,7 +156,8 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
   const createCheckout = async () => {
     const items = toCheckoutItems(cart);
     // Evento montado sem o id do lote (formato antigo): o servidor escolhe o lote à venda
-    const serverPicksBatch = items.length === 0 && sectorCart.single && quantity > 0;
+    const serverPicksBatch =
+      items.length === 0 && sectorCart.single && quantity > 0;
     if (quantity === 0 || (items.length === 0 && !serverPicksBatch)) {
       throw new Error("Selecione pelo menos um ingresso.");
     }
@@ -164,7 +194,13 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
     });
 
     if (error || data?.error) {
-      throw new Error(await getFunctionErrorMessage(error, data, "Não foi possível reservar seus ingressos. Tente novamente."));
+      throw new Error(
+        await getFunctionErrorMessage(
+          error,
+          data,
+          "Não foi possível reservar seus ingressos. Tente novamente.",
+        ),
+      );
     }
 
     // Grava a indicação (?ref=) no pedido logo após criá-lo, antes do pagamento. Não bloqueia a compra.
@@ -184,7 +220,8 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
     if (pmtId || pixPaymentId) params.set("paymentId", pmtId || pixPaymentId);
     if (ordId || pixOrderId) params.set("orderId", ordId || pixOrderId);
     params.set("total", total.toFixed(2));
-    const batchLabel = describeCart(cart) || cart.lines[0]?.batchName || event.activeBatchName;
+    const batchLabel =
+      describeCart(cart) || cart.lines[0]?.batchName || event.activeBatchName;
     if (batchLabel) params.set("batch", batchLabel);
     onOpenChange(false);
     navigate(`/purchase-success?${params.toString()}`);
@@ -202,20 +239,25 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
       setPixTransactionId(txnId || "");
 
       // 2. Generate PIX via Asaas
-      const { data, error } = await supabase.functions.invoke("create-pix-payment", {
-        body: {
-          amount: Number(checkoutResult.order?.total_amount ?? total),
-          customer_cpf: formData.cpf,
-          customer_name: formData.name,
-          order_id: orderId,
+      const { data, error } = await supabase.functions.invoke(
+        "create-pix-payment",
+        {
+          body: {
+            amount: Number(checkoutResult.order?.total_amount ?? total),
+            customer_cpf: formData.cpf,
+            customer_name: formData.name,
+            order_id: orderId,
+          },
         },
-      });
+      );
       if (error) {
         let message = "Erro ao gerar PIX";
         try {
           const body = await (error as any).context?.json?.();
           if (body?.error) message = body.error;
-        } catch { /* keep generic message */ }
+        } catch {
+          /* keep generic message */
+        }
         throw new Error(message);
       }
       setPixCode(data.pix_code || "");
@@ -224,7 +266,13 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
       setPixGenerated(true);
       countdown.start();
     } catch (err) {
-      toast({ title: err instanceof Error && err.message ? err.message : "Erro ao gerar PIX", variant: "destructive" });
+      toast({
+        title:
+          err instanceof Error && err.message
+            ? err.message
+            : "Erro ao gerar PIX",
+        variant: "destructive",
+      });
     } finally {
       setIsGeneratingPix(false);
     }
@@ -261,15 +309,21 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
     if (!pixPaymentId) return;
     setIsCheckingPayment(true);
     try {
-      const { data, error } = await supabase.functions.invoke("check-payment-status", {
-        body: { payment_id: pixPaymentId, order_id: pixOrderId },
-      });
+      const { data, error } = await supabase.functions.invoke(
+        "check-payment-status",
+        {
+          body: { payment_id: pixPaymentId, order_id: pixOrderId },
+        },
+      );
       if (error) throw error;
       if (isPaymentConfirmed(data)) {
         toast({ title: "Pagamento confirmado! 🎉" });
         navigateToSuccess(pixTransactionId, pixOrderId, pixPaymentId);
       } else {
-        toast({ title: "Pagamento ainda não confirmado. Aguarde alguns instantes.", variant: "destructive" });
+        toast({
+          title: "Pagamento ainda não confirmado. Aguarde alguns instantes.",
+          variant: "destructive",
+        });
       }
     } catch {
       toast({ title: "Erro ao verificar pagamento", variant: "destructive" });
@@ -294,7 +348,6 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
     return nums;
   };
 
-
   const handleCardPayment = async () => {
     if (!runValidation(true)) return;
     setStep("processing");
@@ -304,36 +357,45 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
       const txnId = checkoutResult.transaction_id;
 
       const expiryParts = cardData.expiry.split("/");
-      const { data, error } = await supabase.functions.invoke("create-card-payment", {
-        body: {
-          amount: Number(checkoutResult.order?.total_amount ?? total),
-          customer_cpf: formData.cpf,
-          customer_name: formData.name,
-          customer_email: formData.email,
-          customer_phone: formData.phone,
-          holder_name: cardData.holderName,
-          number: cardData.number.replace(/\D/g, ""),
-          expiry_month: expiryParts[0],
-          expiry_year: `20${expiryParts[1]}`,
-          ccv: cardData.cvv,
-          event_id: event.id,
-          quantity,
-          buyer_cpf: formData.cpf,
-          order_id: orderId,
+      const { data, error } = await supabase.functions.invoke(
+        "create-card-payment",
+        {
+          body: {
+            amount: Number(checkoutResult.order?.total_amount ?? total),
+            customer_cpf: formData.cpf,
+            customer_name: formData.name,
+            customer_email: formData.email,
+            customer_phone: formData.phone,
+            holder_name: cardData.holderName,
+            number: cardData.number.replace(/\D/g, ""),
+            expiry_month: expiryParts[0],
+            expiry_year: `20${expiryParts[1]}`,
+            ccv: cardData.cvv,
+            event_id: event.id,
+            quantity,
+            buyer_cpf: formData.cpf,
+            order_id: orderId,
+          },
         },
-      });
+      );
 
       if (error) throw error;
       if (isPaymentConfirmed(data)) {
         toast({ title: "Pagamento aprovado! 🎉" });
         navigateToSuccess(txnId, orderId);
       } else {
-        toast({ title: "Pagamento não aprovado. Verifique os dados do cartão.", variant: "destructive" });
+        toast({
+          title: "Pagamento não aprovado. Verifique os dados do cartão.",
+          variant: "destructive",
+        });
         setStep("quantity");
       }
     } catch {
       setStep("quantity");
-      toast({ title: "Erro ao processar pagamento com cartão", variant: "destructive" });
+      toast({
+        title: "Erro ao processar pagamento com cartão",
+        variant: "destructive",
+      });
     }
   };
 
@@ -358,16 +420,19 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
             >
               <X className="h-5 w-5" />
             </DrawerClose>
-            <DrawerTitle className="text-xl">
-              Finalizar Compra
-            </DrawerTitle>
+            <DrawerTitle className="text-xl">Finalizar Compra</DrawerTitle>
           </DrawerHeader>
 
-          <div ref={rootRef} className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-5 overflow-y-auto overscroll-contain scroll-smooth max-h-[calc(90dvh-6rem)]">
+          <div
+            ref={rootRef}
+            className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-5 overflow-y-auto overscroll-contain scroll-smooth max-h-[calc(90dvh-6rem)]"
+          >
             {step === "processing" ? (
               <div className="text-center py-12 space-y-4">
                 <div className="w-16 h-16 mx-auto rounded-full border-4 border-primary border-t-transparent animate-spin" />
-                <p className="text-lg font-semibold text-foreground">Processando pagamento...</p>
+                <p className="text-lg font-semibold text-foreground">
+                  Processando pagamento...
+                </p>
               </div>
             ) : (
               <>
@@ -379,18 +444,32 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                     className="w-16 h-16 rounded-lg object-cover"
                   />
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-foreground text-sm line-clamp-2">{event.title}</h3>
-                    <p className="text-xs text-muted-foreground mt-1">{event.venue}</p>
+                    <h3 className="font-semibold text-foreground text-sm line-clamp-2">
+                      {event.title}
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {event.venue}
+                    </p>
                   </div>
                 </div>
 
                 {/* Ingressos: setor(es), lote atual e quantidade */}
-                <SectorTicketSelector cart={sectorCart} showRemaining={event.showRemainingTickets} size="touch" locked={pixGenerated} />
+                <SectorTicketSelector
+                  cart={sectorCart}
+                  showRemaining={event.showRemainingTickets}
+                  size="touch"
+                  locked={pixGenerated}
+                />
 
                 <ReferralBadge eventId={event.id} />
 
                 {/* Guest Checkout Form */}
-                <BuyerFields idPrefix="d" values={formData} errors={errors} onChange={handleBuyerChange} />
+                <BuyerFields
+                  idPrefix="d"
+                  values={formData}
+                  errors={errors}
+                  onChange={handleBuyerChange}
+                />
 
                 {/* Payment Method */}
                 <div className="space-y-3">
@@ -399,15 +478,22 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                     <button
                       type="button"
                       aria-pressed={paymentMethod === "pix"}
-                      onClick={() => { setPaymentMethod("pix"); setPixGenerated(false); }}
+                      onClick={() => {
+                        setPaymentMethod("pix");
+                        setPixGenerated(false);
+                      }}
                       className={`min-h-[44px] p-4 rounded-xl border-2 transition-all flex flex-col items-center gap-2 ${
                         paymentMethod === "pix"
                           ? "border-primary bg-primary/5"
                           : "border-border hover:border-primary/50"
                       }`}
                     >
-                      <QrCode className={`h-6 w-6 ${paymentMethod === "pix" ? "text-primary" : "text-muted-foreground"}`} />
-                      <span className={`text-sm font-medium ${paymentMethod === "pix" ? "text-primary" : "text-foreground"}`}>
+                      <QrCode
+                        className={`h-6 w-6 ${paymentMethod === "pix" ? "text-primary" : "text-muted-foreground"}`}
+                      />
+                      <span
+                        className={`text-sm font-medium ${paymentMethod === "pix" ? "text-primary" : "text-foreground"}`}
+                      >
                         PIX
                       </span>
                     </button>
@@ -421,8 +507,12 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                           : "border-border hover:border-primary/50"
                       }`}
                     >
-                      <CreditCard className={`h-6 w-6 ${paymentMethod === "card" ? "text-primary" : "text-muted-foreground"}`} />
-                      <span className={`text-sm font-medium ${paymentMethod === "card" ? "text-primary" : "text-foreground"}`}>
+                      <CreditCard
+                        className={`h-6 w-6 ${paymentMethod === "card" ? "text-primary" : "text-muted-foreground"}`}
+                      />
+                      <span
+                        className={`text-sm font-medium ${paymentMethod === "card" ? "text-primary" : "text-foreground"}`}
+                      >
                         Cartão
                       </span>
                     </button>
@@ -432,62 +522,121 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                   {paymentMethod === "card" && (
                     <div className="space-y-3 pt-2">
                       <div>
-                        <Label htmlFor="d-cardNumber" className="text-sm">Número do Cartão</Label>
+                        <Label htmlFor="d-cardNumber" className="text-sm">
+                          Número do Cartão
+                        </Label>
                         <Input
                           id="d-cardNumber"
                           value={cardData.number}
-                          onChange={(e) => handleCardChange("cardNumber", "number", formatCardNumber(e.target.value))}
+                          onChange={(e) =>
+                            handleCardChange(
+                              "cardNumber",
+                              "number",
+                              formatCardNumber(e.target.value),
+                            )
+                          }
                           placeholder="0000 0000 0000 0000"
-                          className={cn("mt-1 min-h-[44px]", errorClass(errors.cardNumber))}
+                          className={cn(
+                            "mt-1 min-h-[44px]",
+                            errorClass(errors.cardNumber),
+                          )}
                           inputMode="numeric"
                           autoComplete="cc-number"
                           maxLength={19}
                           aria-invalid={errors.cardNumber ? true : undefined}
-                          aria-describedby={describedBy("d-cardNumber", errors.cardNumber)}
+                          aria-describedby={describedBy(
+                            "d-cardNumber",
+                            errors.cardNumber,
+                          )}
                         />
-                        <FieldError id="d-cardNumber" message={errors.cardNumber} />
+                        <FieldError
+                          id="d-cardNumber"
+                          message={errors.cardNumber}
+                        />
                       </div>
                       <div>
-                        <Label htmlFor="d-holderName" className="text-sm">Nome no Cartão</Label>
+                        <Label htmlFor="d-holderName" className="text-sm">
+                          Nome no Cartão
+                        </Label>
                         <Input
                           id="d-holderName"
                           value={cardData.holderName}
-                          onChange={(e) => handleCardChange("holderName", "holderName", e.target.value.toUpperCase())}
+                          onChange={(e) =>
+                            handleCardChange(
+                              "holderName",
+                              "holderName",
+                              e.target.value.toUpperCase(),
+                            )
+                          }
                           placeholder="NOME COMO NO CARTÃO"
-                          className={cn("mt-1 min-h-[44px]", errorClass(errors.holderName))}
+                          className={cn(
+                            "mt-1 min-h-[44px]",
+                            errorClass(errors.holderName),
+                          )}
                           autoCapitalize="characters"
                           autoComplete="cc-name"
                           aria-invalid={errors.holderName ? true : undefined}
-                          aria-describedby={describedBy("d-holderName", errors.holderName)}
+                          aria-describedby={describedBy(
+                            "d-holderName",
+                            errors.holderName,
+                          )}
                         />
-                        <FieldError id="d-holderName" message={errors.holderName} />
+                        <FieldError
+                          id="d-holderName"
+                          message={errors.holderName}
+                        />
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div>
-                          <Label htmlFor="d-expiry" className="text-sm">Validade</Label>
+                          <Label htmlFor="d-expiry" className="text-sm">
+                            Validade
+                          </Label>
                           <Input
                             id="d-expiry"
                             value={cardData.expiry}
-                            onChange={(e) => handleCardChange("expiry", "expiry", formatExpiry(e.target.value))}
+                            onChange={(e) =>
+                              handleCardChange(
+                                "expiry",
+                                "expiry",
+                                formatExpiry(e.target.value),
+                              )
+                            }
                             placeholder="MM/AA"
-                            className={cn("mt-1 min-h-[44px]", errorClass(errors.expiry))}
-                          inputMode="numeric"
+                            className={cn(
+                              "mt-1 min-h-[44px]",
+                              errorClass(errors.expiry),
+                            )}
+                            inputMode="numeric"
                             autoComplete="cc-exp"
                             maxLength={5}
                             aria-invalid={errors.expiry ? true : undefined}
-                            aria-describedby={describedBy("d-expiry", errors.expiry)}
+                            aria-describedby={describedBy(
+                              "d-expiry",
+                              errors.expiry,
+                            )}
                           />
                           <FieldError id="d-expiry" message={errors.expiry} />
                         </div>
                         <div>
-                          <Label htmlFor="d-cvv" className="text-sm">CVV</Label>
+                          <Label htmlFor="d-cvv" className="text-sm">
+                            CVV
+                          </Label>
                           <Input
                             id="d-cvv"
                             value={cardData.cvv}
-                            onChange={(e) => handleCardChange("cvv", "cvv", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                            onChange={(e) =>
+                              handleCardChange(
+                                "cvv",
+                                "cvv",
+                                e.target.value.replace(/\D/g, "").slice(0, 4),
+                              )
+                            }
                             placeholder="123"
-                            className={cn("mt-1 min-h-[44px]", errorClass(errors.cvv))}
-                          inputMode="numeric"
+                            className={cn(
+                              "mt-1 min-h-[44px]",
+                              errorClass(errors.cvv),
+                            )}
+                            inputMode="numeric"
                             autoComplete="cc-csc"
                             maxLength={4}
                             type="password"
@@ -522,26 +671,33 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                       ) : (
                         <div className="space-y-3 animate-fade-in">
                           {/* Countdown Timer */}
-                          <div className={`flex items-center justify-center gap-2 p-2.5 rounded-lg text-sm font-semibold ${
-                            countdown.isExpired
-                              ? "bg-destructive/10 text-destructive"
-                              : countdown.secondsLeft <= 120
-                              ? "bg-destructive/10 text-destructive"
-                              : "bg-primary/10 text-primary"
-                          }`}>
+                          <div
+                            className={`flex items-center justify-center gap-2 p-2.5 rounded-lg text-sm font-semibold ${
+                              countdown.isExpired
+                                ? "bg-destructive/10 text-destructive"
+                                : countdown.secondsLeft <= 120
+                                  ? "bg-destructive/10 text-destructive"
+                                  : "bg-primary/10 text-primary"
+                            }`}
+                          >
                             <Timer className="h-4 w-4" />
                             {countdown.isExpired
                               ? "Tempo esgotado! Gere um novo código."
-                              : `Reservado por ${countdown.formatted}. Complete o pagamento.`
-                            }
+                              : `Reservado por ${countdown.formatted}. Complete o pagamento.`}
                           </div>
 
                           <div className="bg-secondary p-4 rounded-xl flex flex-col items-center">
-                            <div className={`w-40 h-40 rounded-lg flex items-center justify-center mb-3 transition-all duration-500 ${
-                              countdown.isExpired ? "blur-md opacity-50" : ""
-                            }`}>
+                            <div
+                              className={`w-40 h-40 rounded-lg flex items-center justify-center mb-3 transition-all duration-500 ${
+                                countdown.isExpired ? "blur-md opacity-50" : ""
+                              }`}
+                            >
                               {qrCodeImage ? (
-                                <img src={qrCodeImage} alt="QR Code PIX" className="w-full h-full rounded-lg" />
+                                <img
+                                  src={qrCodeImage}
+                                  alt="QR Code PIX"
+                                  className="w-full h-full rounded-lg"
+                                />
                               ) : (
                                 <div className="w-full h-full bg-foreground rounded-lg flex items-center justify-center">
                                   <div className="grid grid-cols-8 gap-0.5 p-2">
@@ -599,7 +755,11 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                 </div>
 
                 {/* Price Summary */}
-                <CheckoutSummary cart={cart} single={sectorCart.single} feeAbsorbed={event.feeAbsorbed} />
+                <CheckoutSummary
+                  cart={cart}
+                  single={sectorCart.single}
+                  feeAbsorbed={event.feeAbsorbed}
+                />
 
                 {/* Action Button */}
                 <div className="pt-2 space-y-3">
@@ -643,6 +803,28 @@ export function CheckoutDrawer({ event, open, onOpenChange }: CheckoutDrawerProp
                       Pagar {formatCurrency(total)}
                     </Button>
                   )}
+
+                  <p className="text-[11px] text-center text-muted-foreground leading-relaxed">
+                    Ao finalizar a compra, você concorda com os{" "}
+                    <Link
+                      to="/termos"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-foreground"
+                    >
+                      Termos de Uso
+                    </Link>{" "}
+                    e a{" "}
+                    <Link
+                      to="/privacidade"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline hover:text-foreground"
+                    >
+                      Política de Privacidade
+                    </Link>{" "}
+                    da EasyTicket.
+                  </p>
                 </div>
               </>
             )}
