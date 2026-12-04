@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { Testimonials } from "@/components/home/Testimonials";
 import type { Event } from "@/types/event";
+import { groupSectorOffers, isSingleGeneralSector, startingPrice } from "@/lib/sectors";
 import { CategoryFilterSkeleton } from "@/components/events/CategoryFilterSkeleton";
 import { EventGridSkeleton } from "@/components/events/EventCardSkeleton";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,7 +41,7 @@ const Index = () => {
           category,
           fee_absorbed,
           show_remaining_tickets,
-          ticket_batches (name, price, available_quantity, status, is_active, sort_order)
+          ticket_batches (name, price, available_quantity, status, is_active, sort_order, sector_name)
         `,
         )
         .eq("published", true)
@@ -51,25 +52,16 @@ const Index = () => {
       if (data) {
         const mapped: Event[] = data.map((e: any) => {
           const batches = e.ticket_batches || [];
-          // Prefer the manually activated batch; fallback to first in-stock batch by sort order
-          const activeBatch =
-            batches.find((b: any) => b.is_active && b.available_quantity > 0) ||
-            batches
-              .filter((b: any) => b.available_quantity > 0)
-              .sort(
-                (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
-              )[0];
-          const activePrice = activeBatch
-            ? Number(activeBatch.price)
-            : batches.length > 0
-              ? Math.min(...batches.map((b: any) => Number(b.price)))
-              : 0;
-          const totalAvailable = activeBatch
-            ? activeBatch.available_quantity
-            : batches.reduce(
-                (sum: number, b: any) => sum + (b.available_quantity || 0),
-                0,
-              );
+          // "A partir de": menor preço entre os lotes à venda de cada setor (Pista, VIP…).
+          // Tudo esgotado: mostra o menor preço cadastrado, como antes.
+          const sectors = groupSectorOffers(batches);
+          const onSale = sectors.filter((s) => !s.soldOut);
+          const activeBatch = isSingleGeneralSector(sectors) ? onSale[0] : undefined;
+          const fromPrice = startingPrice(sectors);
+          const activePrice =
+            fromPrice ??
+            (batches.length > 0 ? Math.min(...batches.map((b: any) => Number(b.price))) : 0);
+          const totalAvailable = onSale.reduce((sum, s) => sum + s.available, 0);
 
           return {
             id: e.id,
@@ -87,7 +79,8 @@ const Index = () => {
             category: e.category,
             availableTickets: totalAvailable,
             organizer: "",
-            activeBatchName: activeBatch?.name,
+            activeBatchName: activeBatch?.batchName,
+            sectors,
             showRemainingTickets: !!e.show_remaining_tickets,
           };
         });

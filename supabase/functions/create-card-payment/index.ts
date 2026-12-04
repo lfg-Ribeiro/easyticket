@@ -32,7 +32,7 @@ serve(async (req) => {
 
   try {
     const {
-      amount,
+      amount: clientAmount,
       customer_cpf,
       customer_name,
       customer_email,
@@ -48,9 +48,9 @@ serve(async (req) => {
       order_id,
     } = await req.json();
 
-    console.log("💳 [CARD] Received request. order_id:", order_id, "amount:", amount, "email:", customer_email);
+    console.log("💳 [CARD] Received request. order_id:", order_id, "email:", customer_email);
 
-    if (!amount || !customer_cpf || !customer_name || !holder_name || !number || !expiry_month || !expiry_year || !ccv) {
+    if (!order_id || !customer_cpf || !customer_name || !holder_name || !number || !expiry_month || !expiry_year || !ccv) {
       return new Response(
         JSON.stringify({ error: "Missing required fields for card payment" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -58,6 +58,37 @@ serve(async (req) => {
     }
 
     const supabaseAdmin = getSupabaseAdmin();
+
+    // O valor cobrado vem SEMPRE do pedido no banco (preços dos lotes de cada setor + taxa,
+    // calculados pela RPC reserve_order_items), nunca do front.
+    const { data: dbOrder, error: orderErr } = await supabaseAdmin
+      .from("orders")
+      .select("id, total_amount, payment_status")
+      .eq("id", order_id)
+      .maybeSingle();
+
+    if (orderErr || !dbOrder) {
+      return new Response(
+        JSON.stringify({ error: "Pedido não encontrado" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (dbOrder.payment_status !== "pending") {
+      return new Response(
+        JSON.stringify({ error: "Este pedido não está mais aguardando pagamento. Atualize a página." }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const amount = Number(dbOrder.total_amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return new Response(
+        JSON.stringify({ error: "Valor do pedido inválido" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (clientAmount !== undefined && Math.abs(Number(clientAmount) - amount) >= 0.01) {
+      console.warn(`⚠️ [CARD] Valor do front (${clientAmount}) difere do pedido (${amount}); cobrando o do pedido.`);
+    }
 
     // ── Guest user creation (single temp password) ──
     let guestUserId: string | null = null;
@@ -92,7 +123,7 @@ serve(async (req) => {
         } else if (newUser?.user) {
           isNewUser = true;
           guestUserId = newUser.user.id;
-          console.log(`🔑 [CARD GUEST] Created user ${customer_email} with temp password: ${tempPassword}`);
+          console.log(`🔑 [CARD GUEST] Created user ${customer_email}`);
         }
       } catch (userErr) {
         console.error("Card guest user flow error:", userErr);
@@ -158,7 +189,8 @@ serve(async (req) => {
       body: JSON.stringify({
         customer: customerId,
         billingType: "CREDIT_CARD",
-        value: Number(amount),
+        value: amount,
+        externalReference: order_id,
         dueDate: today,
         description: "Ingresso EasyTicket",
         creditCard: {

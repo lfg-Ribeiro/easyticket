@@ -7,6 +7,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { FieldError } from "@/components/ui/field-error";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
 import { cn } from "@/lib/utils";
+import { SectorField } from "@/components/organizer/SectorField";
+import {
+  DEFAULT_SECTOR,
+  groupRowsBySector,
+  keepOneActivePerSector,
+  nextBatchName,
+  nextSectorSuggestion,
+  normalizeSectorName,
+  orderRowsBySector,
+} from "@/lib/sectors";
 import { EditEventFormSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { finalizeSlug, sanitizeSlugInput, slugPreview } from "@/lib/eventUrl";
 import {
@@ -78,12 +88,15 @@ interface BatchRow {
   original_total: number;
   is_active: boolean;
   sort_order: number;
+  /** Setor / categoria (Pista, VIP…). "Geral" = evento sem setores. */
+  sector_name: string;
   isNew?: boolean;
   /** Chave local de lotes ainda não salvos (lotes salvos usam o próprio id). */
   uid?: string;
 }
 
 const rowKey = (batch: BatchRow) => batch.id ?? batch.uid ?? "";
+const batchSector = (batch: BatchRow) => batch.sector_name;
 
 /** Ingressos já vendidos de um lote salvo — a quantidade total não pode ficar abaixo disso. */
 const soldOf = (batch: BatchRow) =>
@@ -181,7 +194,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
       supabase.from("events").select("*").eq("id", eventId).maybeSingle(),
       supabase
         .from("ticket_batches")
-        .select("id, name, price, total_quantity, available_quantity, is_active, sort_order")
+        .select("id, name, price, total_quantity, available_quantity, is_active, sort_order, sector_name")
         .eq("event_id", eventId)
         .order("sort_order", { ascending: true }),
     ]);
@@ -220,6 +233,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
         original_total: b.total_quantity ?? 0,
         is_active: !!b.is_active,
         sort_order: b.sort_order ?? 0,
+        sector_name: normalizeSectorName((b as { sector_name?: string | null }).sector_name),
       }))
     );
     setLoading(false);
@@ -258,24 +272,39 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
     }
   };
 
+  /** Ativa o lote só dentro do setor dele: os outros setores continuam com o lote que já tinham. */
   const setActiveBatch = (index: number) =>
-    setBatches((prev) => prev.map((b, i) => ({ ...b, is_active: i === index })));
+    setBatches((prev) => {
+      const sector = normalizeSectorName(prev[index]?.sector_name);
+      return prev.map((b, i) =>
+        normalizeSectorName(b.sector_name) === sector ? { ...b, is_active: i === index } : b,
+      );
+    });
 
-  const addBatch = () =>
-    setBatches((prev) => [
-      ...prev,
-      {
-        name: `Lote ${prev.length + 1}`,
-        price: "",
-        total_quantity: "",
-        available_quantity: 0,
-        original_total: 0,
-        is_active: false,
-        sort_order: prev.length,
-        isNew: true,
-        uid: `new-${nextBatchUid.current++}`,
-      },
-    ]);
+  const newBatchRow = (name: string, sector: string, isActive: boolean, sortOrder: number): BatchRow => ({
+    name,
+    price: "",
+    total_quantity: "",
+    available_quantity: 0,
+    original_total: 0,
+    is_active: isActive,
+    sort_order: sortOrder,
+    sector_name: sector,
+    isNew: true,
+    uid: `new-${nextBatchUid.current++}`,
+  });
+
+  /** Novo lote no setor indicado (padrão: o do último lote), com a numeração daquele setor. */
+  const addBatch = (sector?: string) =>
+    setBatches((prev) => {
+      const target = normalizeSectorName(sector ?? prev[prev.length - 1]?.sector_name);
+      const firstInSector = !prev.some((b) => normalizeSectorName(b.sector_name) === target);
+      return [...prev, newBatchRow(nextBatchName(prev, batchSector, target), target, firstInSector, prev.length)];
+    });
+
+  /** Novo setor (ex.: VIP) com o seu "Lote 1" já à venda. */
+  const addSector = () =>
+    setBatches((prev) => [...prev, newBatchRow("Lote 1", nextSectorSuggestion(prev.map(batchSector)), true, prev.length)]);
 
   const removeBatch = (index: number) => {
     const batch = batches[index];
@@ -387,8 +416,11 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
         await supabase.from("ticket_batches").delete().in("id", removedBatchIds);
       }
 
-      for (let i = 0; i < batches.length; i++) {
-        const b = batches[i];
+      // Setores juntos (sequência de lotes contínua por setor) e no máximo um lote ativo por setor
+      const rowsToSave = keepOneActivePerSector(orderRowsBySector(batches, batchSector), batchSector);
+      for (let i = 0; i < rowsToSave.length; i++) {
+        const b = rowsToSave[i];
+        const sector = normalizeSectorName(b.sector_name);
         if (!b.name || !b.price || !b.total_quantity) continue;
         const total = parseInt(b.total_quantity, 10);
         if (b.id) {
@@ -403,7 +435,8 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
               available_quantity: Math.max(0, total - sold),
               is_active: b.is_active,
               sort_order: i,
-              status: b.is_active ? "active" : "inactive",
+              sector_name: sector,
+              status: b.is_active ? "active" : total - sold <= 0 ? "sold_out" : "inactive",
             })
             .eq("id", b.id);
           if (error) throw error;
@@ -416,6 +449,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
             available_quantity: total,
             is_active: b.is_active,
             sort_order: i,
+            sector_name: sector,
             status: b.is_active ? "active" : "inactive",
           });
           if (error) throw error;
@@ -686,13 +720,22 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
 
               {/* Batches */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <Label className="text-sm font-semibold">Lotes de Ingressos</Label>
-                  <Button variant="outline" size="sm" onClick={addBatch}>
-                    <Plus className="h-4 w-4 mr-1" />
-                    Novo lote
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={addSector}>
+                      <Plus className="h-4 w-4 mr-1" />
+                      Novo setor
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => addBatch()}>
+                      <Plus className="h-4 w-4 mr-1" />
+                      Novo lote
+                    </Button>
+                  </div>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Cada setor (Pista, VIP, Camarote…) tem a sua sequência de lotes e o seu lote ativo; os setores são vendidos ao mesmo tempo.
+                </p>
 
                 {batches.length === 0 && (
                   <p className="text-xs text-muted-foreground">Nenhum lote cadastrado.</p>
@@ -701,98 +744,116 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
                   <FieldError id="edit-batches" message={batchesError} />
                 </div>
 
-                {batches.map((batch, index) => {
-                  const key = rowKey(batch);
-                  const rowErrors = batchErrors[key] ?? {};
-                  const hasRowErrors = Object.keys(rowErrors).length > 0;
-                  const nameId = `edit-batch-${key}-name`;
-                  const priceId = `edit-batch-${key}-price`;
-                  const quantityId = `edit-batch-${key}-quantity`;
-                  return (
-                    <div
-                      key={key || `new-${index}`}
-                      className={cn(
-                        "rounded-xl border border-border p-3 space-y-3",
-                        hasRowErrors && "border-destructive/60 bg-destructive/5"
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex-1">
-                          <Input
-                            id={nameId}
-                            value={batch.name}
-                            onChange={(e) => updateBatch(index, "name", e.target.value)}
-                            placeholder="Nome do lote"
-                            aria-label="Nome do lote"
-                            className={cn("h-9", errorClass(rowErrors.name))}
-                            aria-invalid={rowErrors.name ? true : undefined}
-                            aria-describedby={describedBy(nameId, rowErrors.name)}
-                          />
-                          <FieldError id={nameId} message={rowErrors.name} />
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => removeBatch(index)}
-                          aria-label={`Remover ${batch.name}`}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
+                {groupRowsBySector(batches, batchSector).map((group, _groupIndex, groups) => (
+                  <section key={group.sector} className="space-y-3" aria-label={`Setor ${group.sector}`}>
+                    {(groups.length > 1 || group.sector !== DEFAULT_SECTOR) && (
+                      <div className="flex items-center justify-between pt-1">
+                        <h4 className="text-sm font-semibold text-foreground">{group.sector}</h4>
+                        <Button variant="ghost" size="sm" onClick={() => addBatch(group.sector)}>
+                          <Plus className="h-4 w-4 mr-1" />
+                          Lote em {group.sector}
                         </Button>
                       </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="space-y-1">
-                          <Label htmlFor={priceId} className="text-xs text-muted-foreground">Preço (R$)</Label>
-                          <Input
-                            id={priceId}
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={batch.price}
-                            onChange={(e) => updateBatch(index, "price", e.target.value)}
-                            className={cn("h-9", errorClass(rowErrors.price))}
-                            aria-invalid={rowErrors.price ? true : undefined}
-                            aria-describedby={describedBy(priceId, rowErrors.price)}
-                          />
-                          <FieldError id={priceId} message={rowErrors.price} />
-                        </div>
-                        <div className="space-y-1">
-                          <Label htmlFor={quantityId} className="text-xs text-muted-foreground">Quantidade total</Label>
-                          <Input
-                            id={quantityId}
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={batch.total_quantity}
-                            onChange={(e) => updateBatch(index, "total_quantity", e.target.value)}
-                            className={cn("h-9", errorClass(rowErrors.quantity))}
-                            aria-invalid={rowErrors.quantity ? true : undefined}
-                            aria-describedby={describedBy(quantityId, rowErrors.quantity)}
-                          />
-                          <FieldError id={quantityId} message={rowErrors.quantity} />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground">
-                          {batch.id ? `${batch.available_quantity} disponíveis` : "Novo lote"}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {batch.is_active && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Ativo
-                            </span>
+                    )}
+                    {group.items.map(({ row: batch, index }) => {
+                      const key = rowKey(batch);
+                      const rowErrors = batchErrors[key] ?? {};
+                      const hasRowErrors = Object.keys(rowErrors).length > 0;
+                      const nameId = `edit-batch-${key}-name`;
+                      const priceId = `edit-batch-${key}-price`;
+                      const quantityId = `edit-batch-${key}-quantity`;
+                      return (
+                        <div
+                          key={key || `new-${index}`}
+                          className={cn(
+                            "rounded-xl border border-border p-3 space-y-3",
+                            hasRowErrors && "border-destructive/60 bg-destructive/5"
                           )}
-                          <Switch
-                            checked={batch.is_active}
-                            disabled={batch.is_active}
-                            onCheckedChange={() => setActiveBatch(index)}
-                            aria-label={`Ativar ${batch.name}`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1">
+                              <Input
+                                id={nameId}
+                                value={batch.name}
+                                onChange={(e) => updateBatch(index, "name", e.target.value)}
+                                placeholder="Nome do lote"
+                                aria-label="Nome do lote"
+                                className={cn("h-9", errorClass(rowErrors.name))}
+                                aria-invalid={rowErrors.name ? true : undefined}
+                                aria-describedby={describedBy(nameId, rowErrors.name)}
+                              />
+                              <FieldError id={nameId} message={rowErrors.name} />
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => removeBatch(index)}
+                              aria-label={`Remover ${batch.name}${group.sector === DEFAULT_SECTOR ? "" : ` (${group.sector})`}`}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                          <SectorField
+                            id={`edit-batch-${key}-sector`}
+                            value={batch.sector_name}
+                            onChange={(value) => updateBatch(index, "sector_name", normalizeSectorName(value))}
                           />
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <Label htmlFor={priceId} className="text-xs text-muted-foreground">Preço (R$)</Label>
+                              <Input
+                                id={priceId}
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={batch.price}
+                                onChange={(e) => updateBatch(index, "price", e.target.value)}
+                                className={cn("h-9", errorClass(rowErrors.price))}
+                                aria-invalid={rowErrors.price ? true : undefined}
+                                aria-describedby={describedBy(priceId, rowErrors.price)}
+                              />
+                              <FieldError id={priceId} message={rowErrors.price} />
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor={quantityId} className="text-xs text-muted-foreground">Quantidade total</Label>
+                              <Input
+                                id={quantityId}
+                                type="number"
+                                min="1"
+                                step="1"
+                                value={batch.total_quantity}
+                                onChange={(e) => updateBatch(index, "total_quantity", e.target.value)}
+                                className={cn("h-9", errorClass(rowErrors.quantity))}
+                                aria-invalid={rowErrors.quantity ? true : undefined}
+                                aria-describedby={describedBy(quantityId, rowErrors.quantity)}
+                              />
+                              <FieldError id={quantityId} message={rowErrors.quantity} />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs text-muted-foreground">
+                              {batch.id ? `${batch.available_quantity} disponíveis` : "Novo lote"}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {batch.is_active && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Ativo
+                                </span>
+                              )}
+                              <Switch
+                                checked={batch.is_active}
+                                disabled={batch.is_active}
+                                onCheckedChange={() => setActiveBatch(index)}
+                                aria-label={`Ativar ${batch.name}${group.sector === DEFAULT_SECTOR ? "" : ` (${group.sector})`}`}
+                              />
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                  );
-                })}
+                      );
+                    })}
+                  </section>
+                ))}
               </div>
             </div>
           )}

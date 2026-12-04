@@ -41,7 +41,7 @@ export default function MyTickets() {
       .from("tickets")
       .select(
         `
-          id, qr_code, check_in_status, holder_name, created_at, is_complimentary,
+          id, qr_code, check_in_status, holder_name, created_at, is_complimentary, sector_name,
           order:orders!tickets_order_id_fkey (quantity, total_amount, payment_status),
           event:events!tickets_event_id_fkey (
             id, title, description, event_date, event_time,
@@ -87,6 +87,7 @@ export default function MyTickets() {
         purchaseDate: t.created_at,
         qrCode: t.qr_code,
         isComplimentary: t.is_complimentary === true,
+        sectorName: t.sector_name || undefined,
         status:
           t.check_in_status === "valid"
             ? ("valid" as const)

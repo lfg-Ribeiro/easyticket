@@ -174,6 +174,51 @@ export type Database = {
         }
         Relationships: []
       }
+      order_items: {
+        Row: {
+          batch_id: string | null
+          batch_name: string | null
+          created_at: string
+          event_id: string
+          id: string
+          order_id: string
+          quantity: number
+          sector_name: string
+          unit_price: number
+        }
+        ComputedFields: never
+        Insert: {
+          batch_id?: string | null
+          batch_name?: string | null
+          created_at?: string
+          event_id: string
+          id?: string
+          order_id: string
+          quantity: number
+          sector_name?: string
+          unit_price?: number
+        }
+        Update: {
+          batch_id?: string | null
+          batch_name?: string | null
+          created_at?: string
+          event_id?: string
+          id?: string
+          order_id?: string
+          quantity?: number
+          sector_name?: string
+          unit_price?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       orders: {
         Row: {
           buyer_cpf: string | null
@@ -298,6 +343,7 @@ export type Database = {
           is_active: boolean
           name: string
           price: number
+          sector_name: string
           sort_order: number
           status: string
           total_quantity: number
@@ -311,6 +357,7 @@ export type Database = {
           is_active?: boolean
           name: string
           price?: number
+          sector_name?: string
           sort_order?: number
           status?: string
           total_quantity?: number
@@ -323,6 +370,7 @@ export type Database = {
           is_active?: boolean
           name?: string
           price?: number
+          sector_name?: string
           sort_order?: number
           status?: string
           total_quantity?: number
@@ -355,6 +403,7 @@ export type Database = {
           is_complimentary: boolean
           order_id: string | null
           qr_code: string
+          sector_name: string
           user_id: string | null
         }
         ComputedFields: never
@@ -375,6 +424,7 @@ export type Database = {
           is_complimentary?: boolean
           order_id?: string | null
           qr_code: string
+          sector_name?: string
           user_id?: string | null
         }
         Update: {
@@ -394,6 +444,7 @@ export type Database = {
           is_complimentary?: boolean
           order_id?: string | null
           qr_code?: string
+          sector_name?: string
           user_id?: string | null
         }
         Relationships: [
@@ -460,6 +511,10 @@ export type Database = {
       cleanup_expired_orders: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      current_sector_batch_id: {
+        Args: { p_event_id: string; p_sector_name: string }
+        Returns: string
       }
       consume_batch_tickets: {
         Args: { p_batch_id: string; p_quantity: number }

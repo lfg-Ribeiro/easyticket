@@ -9,12 +9,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { useScannerAudio } from "@/hooks/useScannerAudio";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { sectorBadgeLabel } from "@/lib/sectors";
 
 type ScanResult = {
   status: "valid" | "used" | "invalid";
   message: string;
   description: string;
-  ticket?: { holder_name: string; holder_email: string; event_title: string };
+  ticket?: { holder_name: string; holder_email: string; event_title: string; sector_name?: string };
 } | null;
 
 export default function Validator() {
@@ -117,6 +118,11 @@ export default function Validator() {
         <Icon className="h-32 w-32 mb-6" />
         <h1 className="text-4xl font-bold mb-3">{ok ? "Ingresso Válido" : result.message}</h1>
         <p className="text-lg opacity-90 mb-4">{result.description}</p>
+        {sectorBadgeLabel(result.ticket?.sector_name) && (
+          <p data-testid="scan-sector" className="mb-4 rounded-2xl border-4 border-current px-6 py-2 text-5xl font-black uppercase tracking-wide">
+            {sectorBadgeLabel(result.ticket?.sector_name)}
+          </p>
+        )}
         {result.ticket && <p className="text-2xl font-semibold">{result.ticket.holder_name}</p>}
         <p className="mt-10 text-sm opacity-80">Toque na tela para escanear o próximo</p>
       </div>

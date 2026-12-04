@@ -9,6 +9,7 @@ import { cn, formatEventDate } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import type { Ticket } from "@/types/event";
+import { SectorBadge } from "@/components/tickets/SectorBadge";
 
 interface TicketDetailModalProps {
   ticket: Ticket | null;
@@ -102,7 +103,7 @@ export function TicketDetailModal({ ticket, open, onOpenChange, onTransferred }:
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5 pb-8" style={{ paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}>
           {/* Status Badge */}
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-y-2">
             <span className={cn("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold", status.bgClass, status.textClass)}>
               <span className={cn("w-2 h-2 rounded-full", status.dotClass)} />
               {status.label}
@@ -113,6 +114,7 @@ export function TicketDetailModal({ ticket, open, onOpenChange, onTransferred }:
                 Cortesia
               </span>
             )}
+            <SectorBadge sector={ticket.sectorName} size="md" className="ml-2" />
           </div>
 
           {/* QR Code */}

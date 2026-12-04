@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Minus, Plus, CreditCard, QrCode, Copy, Check, Shield, Timer, RefreshCw } from "lucide-react";
+import { CreditCard, QrCode, Copy, Check, Shield, Timer, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +29,10 @@ import { useCountdown } from "@/hooks/useCountdown";
 import type { Event } from "@/types/event";
 import { isPaymentConfirmed } from "@/lib/payment-status";
 import { getMetaBrowserIds, trackMetaEvent } from "@/lib/metaPixel";
+import { useSectorCart } from "@/hooks/useSectorCart";
+import { CheckoutSummary, SectorTicketSelector } from "@/components/checkout/SectorTicketSelector";
+import { describeCart, toCheckoutItems } from "@/lib/sectors";
+import { getFunctionErrorMessage } from "@/lib/functionError";
 
 interface CheckoutPanelProps {
   event: Event;
@@ -41,7 +45,6 @@ type CheckoutStep = "form" | "processing";
 export function CheckoutPanel({ event }: CheckoutPanelProps) {
   const navigate = useNavigate();
   const [step, setStep] = useState<CheckoutStep>("form");
-  const [quantity, setQuantity] = useState(1);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("pix");
   const [isGeneratingPix, setIsGeneratingPix] = useState(false);
   const [pixGenerated, setPixGenerated] = useState(false);
@@ -69,18 +72,15 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     cvv: "",
   });
 
-  const subtotal = event.price * quantity;
-  const serviceFee = Math.max(subtotal * 0.05, 2.5);
-  const total = subtotal + serviceFee;
+  // Carrinho multi-setor (ex.: 2x Pista + 1x VIP). Valores só para exibir: quem define o
+  // valor cobrado é o servidor (create-checkout / reserve_order_items) com os preços do banco.
+  const sectorCart = useSectorCart(event);
+  const { cart } = sectorCart;
+  const quantity = cart.quantity;
+  const total = cart.total;
 
   const formatCurrency = (value: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
-
-  const maxQuantity = Math.min(10, event.availableTickets);
-
-  const handleQuantityChange = (delta: number) => {
-    setQuantity((prev) => Math.max(1, Math.min(maxQuantity, prev + delta)));
-  };
 
 
   const formatCPF = (value: string) => {
@@ -117,6 +117,12 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
   };
 
   const createCheckout = async () => {
+    const items = toCheckoutItems(cart);
+    // Evento montado sem o id do lote (formato antigo): o servidor escolhe o lote à venda
+    const serverPicksBatch = items.length === 0 && sectorCart.single && quantity > 0;
+    if (quantity === 0 || (items.length === 0 && !serverPicksBatch)) {
+      throw new Error("Selecione pelo menos um ingresso.");
+    }
     trackMetaEvent("InitiateCheckout", {
       content_ids: [event.id],
       content_type: "product",
@@ -124,22 +130,31 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       value: total,
       currency: "BRL",
     });
+    // Formato novo: items = [{ batch_id, quantity }]. Com um único lote também vai o formato
+    // antigo (batch_id + quantity), que a versão anterior do create-checkout entende. Com vários
+    // setores o formato antigo NÃO vai: uma versão antiga da função recusa (400) em vez de cobrar errado.
+    const legacy =
+      items.length === 1
+        ? { batch_id: items[0].batch_id, quantity: items[0].quantity }
+        : serverPicksBatch
+          ? { quantity }
+          : {};
     const { data, error } = await supabase.functions.invoke("create-checkout", {
       body: {
         ...getMetaBrowserIds(),
         event_id: event.id,
-        batch_id: event.activeBatchId,
+        ...(items.length > 0 ? { items } : {}),
+        ...legacy,
         buyer_name: formData.name,
         buyer_email: formData.email,
         buyer_cpf: formData.cpf,
         buyer_phone: formData.phone,
-        quantity,
         payment_method: paymentMethod,
       },
     });
 
     if (error || data?.error) {
-      throw new Error(data?.error || "Checkout failed");
+      throw new Error(await getFunctionErrorMessage(error, data, "Não foi possível reservar seus ingressos. Tente novamente."));
     }
 
     // Grava a indicação (?ref=) no pedido logo após criá-lo, antes do pagamento. Não bloqueia a compra.
@@ -160,7 +175,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
     if (ordId || pixOrderId) params.set("orderId", ordId || pixOrderId);
     if (qrCode) params.set("qrCode", qrCode);
     params.set("total", total.toFixed(2));
-    if (event.activeBatchName) params.set("batch", event.activeBatchName);
+    const batchLabel = describeCart(cart) || cart.lines[0]?.batchName || event.activeBatchName;
+    if (batchLabel) params.set("batch", batchLabel);
     navigate(`/purchase-success?${params.toString()}`);
   };
 
@@ -180,7 +196,7 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       // 2. Generate PIX via Asaas
       const { data, error } = await supabase.functions.invoke("create-pix-payment", {
         body: {
-          amount: total,
+          amount: Number(checkoutResult.order?.total_amount ?? total),
           customer_cpf: formData.cpf,
           customer_name: formData.name,
           order_id: orderId,
@@ -284,7 +300,7 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       const expiryParts = cardData.expiry.split("/");
       const { data, error } = await supabase.functions.invoke("create-card-payment", {
         body: {
-          amount: total,
+          amount: Number(checkoutResult.order?.total_amount ?? total),
           customer_cpf: formData.cpf,
           customer_name: formData.name,
           customer_email: formData.email,
@@ -357,36 +373,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
 
       <ReferralBadge eventId={event.id} />
 
-      {/* Active Batch Info */}
-      {event.activeBatchName && (
-        <div className="p-3 rounded-xl bg-primary/10 border border-primary/20">
-          <p className="text-sm font-semibold text-primary">
-            {event.activeBatchName}{event.showRemainingTickets ? ` — Restam ${event.availableTickets} ingresso${event.availableTickets !== 1 ? 's' : ''}` : " — Disponível"}
-          </p>
-        </div>
-      )}
-
-      {/* Quantity Selector */}
-      <div className="flex items-center justify-between py-3 border-b border-border">
-        <span className="font-medium text-foreground">Quantidade</span>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => handleQuantityChange(-1)}
-            disabled={quantity <= 1}
-            className="w-8 h-8 rounded-full border border-border flex items-center justify-center hover:bg-secondary disabled:opacity-50 transition-colors"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <span className="text-lg font-bold w-6 text-center">{quantity}</span>
-          <button
-            onClick={() => handleQuantityChange(1)}
-            disabled={quantity >= maxQuantity}
-            className="w-8 h-8 rounded-full border border-border flex items-center justify-center hover:bg-secondary disabled:opacity-50 transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
+      {/* Ingressos: setor(es), lote atual e quantidade */}
+      <SectorTicketSelector cart={sectorCart} showRemaining={event.showRemainingTickets} locked={pixGenerated} />
 
       {/* Guest Checkout Form */}
       <BuyerFields idPrefix="p" values={formData} errors={errors} onChange={handleBuyerChange} />
@@ -581,20 +569,7 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       </div>
 
       {/* Price Summary */}
-      <div className="space-y-2 pt-3 border-t border-border">
-        <div className="flex justify-between text-sm">
-          <span className="text-muted-foreground">Subtotal ({quantity}x)</span>
-          <span>{formatCurrency(subtotal)}</span>
-        </div>
-        <div className="flex justify-between text-sm">
-          <span className="text-muted-foreground">Taxa de serviço</span>
-          <span>{formatCurrency(serviceFee)}</span>
-        </div>
-        <div className="flex justify-between pt-2 border-t border-border">
-          <span className="font-semibold">Total</span>
-          <span className="text-xl font-bold text-primary">{formatCurrency(total)}</span>
-        </div>
-      </div>
+      <CheckoutSummary cart={cart} single={sectorCart.single} feeAbsorbed={event.feeAbsorbed} />
 
       {/* Action Button */}
       <div className="space-y-3">

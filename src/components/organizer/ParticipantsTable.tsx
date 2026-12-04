@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { ParticipantsTableSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { excludeCourtesies } from "@/lib/courtesy";
+import { sectorBadgeLabel } from "@/lib/sectors";
 
 interface Participant {
   id: string;
@@ -42,7 +43,7 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
             .eq("is_complimentary", false)
             .order("created_at", { ascending: false }),
           supabase.from("events").select("id, title"),
-          supabase.from("ticket_batches").select("id, name"),
+          supabase.from("ticket_batches").select("id, name, sector_name"),
         ]);
 
         const tickets = excludeCourtesies(ticketsRes.data || []);
@@ -50,7 +51,13 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
         const batchesList = batchesRes.data || [];
 
         const eventMap = new Map(eventsList.map((e) => [e.id, e.title]));
-        const batchMap = new Map(batchesList.map((b) => [b.id, b.name]));
+        // "VIP · Lote 1" quando o evento tem setores; só "Lote 1" no setor padrão
+        const batchMap = new Map(
+          batchesList.map((b: { id: string; name: string; sector_name?: string | null }) => {
+            const sector = sectorBadgeLabel(b.sector_name);
+            return [b.id, sector ? `${sector} · ${b.name}` : b.name];
+          }),
+        );
 
         const formatted: Participant[] = tickets.map((t: any) => {
           const evId = t.event_id;

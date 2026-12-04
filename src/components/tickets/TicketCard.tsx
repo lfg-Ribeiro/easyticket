@@ -1,6 +1,7 @@
 import { QrCode, Calendar, MapPin, Clock, Scissors, ChevronRight, Gift } from "lucide-react";
 import { Ticket } from "@/types/event";
 import { cn, formatEventDate } from "@/lib/utils";
+import { SectorBadge } from "@/components/tickets/SectorBadge";
 
 interface TicketCardProps {
   ticket: Ticket;
@@ -84,10 +85,11 @@ export function TicketCard({ ticket, className }: TicketCardProps) {
         </div>
 
         <div className="flex items-center justify-between mt-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <p className="text-xs text-muted-foreground">
               {ticket.quantity} ingresso{ticket.quantity > 1 ? "s" : ""}
             </p>
+            <SectorBadge sector={ticket.sectorName} />
             {ticket.isComplimentary && (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                 <Gift className="h-3 w-3" aria-hidden="true" />

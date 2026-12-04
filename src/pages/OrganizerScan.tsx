@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useScannerAudio } from "@/hooks/useScannerAudio";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { sectorBadgeLabel } from "@/lib/sectors";
 
 type ScanResult = {
   status: "valid" | "used" | "invalid";
@@ -17,6 +18,7 @@ type ScanResult = {
     holder_name: string;
     holder_email: string;
     event_title: string;
+    sector_name?: string;
   };
 } | null;
 
@@ -250,6 +252,14 @@ export default function OrganizerScan() {
               {colors.icon && <colors.icon className={`h-16 w-16 mx-auto ${colors.text}`} />}
               <h2 className={`text-2xl font-bold ${colors.text}`}>{result.message}</h2>
               <p className="text-muted-foreground">{result.description}</p>
+              {sectorBadgeLabel(result.ticket?.sector_name) && (
+                <p
+                  data-testid="scan-sector"
+                  className={`inline-block rounded-xl border-2 ${colors.border} px-5 py-2 text-3xl font-black uppercase tracking-wide ${colors.text}`}
+                >
+                  {sectorBadgeLabel(result.ticket?.sector_name)}
+                </p>
+              )}
             </div>
 
             {/* Ticket Info */}
@@ -264,6 +274,10 @@ export default function OrganizerScan() {
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">E-mail</span>
                     <span className="font-medium text-xs">{result.ticket.holder_email}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Setor</span>
+                    <span className="font-medium">{result.ticket.sector_name || "Geral"}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Evento</span>

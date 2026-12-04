@@ -14,15 +14,52 @@ serve(async (req) => {
   }
 
   try {
-    const { amount, customer_cpf, customer_name, order_id } = await req.json();
+    const { amount: clientAmount, customer_cpf, customer_name, order_id } = await req.json();
 
-    console.log("💰 [PIX] Received request. order_id:", order_id, "amount:", amount);
+    console.log("💰 [PIX] Received request. order_id:", order_id);
 
-    if (!amount || !customer_cpf || !customer_name) {
+    if (!order_id || !customer_cpf || !customer_name) {
       return new Response(
-        JSON.stringify({ error: "Missing required fields: amount, customer_cpf, customer_name" }),
+        JSON.stringify({ error: "Missing required fields: order_id, customer_cpf, customer_name" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
+    }
+
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    );
+
+    // O valor cobrado vem SEMPRE do pedido no banco (calculado no servidor com os preços dos
+    // lotes de cada setor), nunca do front.
+    const { data: order, error: orderErr } = await supabaseAdmin
+      .from("orders")
+      .select("id, total_amount, payment_status")
+      .eq("id", order_id)
+      .maybeSingle();
+
+    if (orderErr || !order) {
+      return new Response(
+        JSON.stringify({ error: "Pedido não encontrado" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (order.payment_status !== "pending") {
+      return new Response(
+        JSON.stringify({ error: "Este pedido não está mais aguardando pagamento. Atualize a página." }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const amount = Number(order.total_amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return new Response(
+        JSON.stringify({ error: "Valor do pedido inválido" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    if (clientAmount !== undefined && Math.abs(Number(clientAmount) - amount) >= 0.01) {
+      console.warn(`⚠️ [PIX] Valor do front (${clientAmount}) difere do pedido (${amount}); cobrando o do pedido.`);
     }
 
     const asaasApiKey = Deno.env.get("ASAAS_API_KEY");
@@ -58,10 +95,10 @@ serve(async (req) => {
         body: JSON.stringify({
           customer: customerId,
           billingType: "PIX",
-          value: Number(amount),
+          value: amount,
           dueDate: today,
           description: "Ingresso EasyTicket",
-          externalReference: order_id || undefined,
+          externalReference: order_id,
         }),
       });
 
@@ -76,20 +113,14 @@ serve(async (req) => {
       }
 
       // 2.5 CRITICAL: Save Asaas payment.id to order.transaction_id so webhook can find it
-      if (order_id) {
-        const supabaseAdmin = createClient(
-          Deno.env.get("SUPABASE_URL")!,
-          Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-        );
-        const { error: updateErr } = await supabaseAdmin
-          .from("orders")
-          .update({ transaction_id: paymentData.id })
-          .eq("id", order_id);
-        if (updateErr) {
-          console.error("⚠️ [PIX] Failed to link order to Asaas payment id:", updateErr);
-        } else {
-          console.log(`🔗 [PIX] Order ${order_id} linked to Asaas payment ${paymentData.id}`);
-        }
+      const { error: updateErr } = await supabaseAdmin
+        .from("orders")
+        .update({ transaction_id: paymentData.id })
+        .eq("id", order_id);
+      if (updateErr) {
+        console.error("⚠️ [PIX] Failed to link order to Asaas payment id:", updateErr);
+      } else {
+        console.log(`🔗 [PIX] Order ${order_id} linked to Asaas payment ${paymentData.id}`);
       }
 
       // 3. Get PIX QR Code
@@ -116,7 +147,7 @@ serve(async (req) => {
     console.log("💰 [MOCK PIX] ASAAS_API_KEY not configured. Simulating PIX payment.");
 
     const mockPaymentId = `pay_mock_${Date.now().toString(36)}`;
-    const mockPixCode = `00020126580014br.gov.bcb.pix0136${crypto.randomUUID()}520400005303986540${Number(amount).toFixed(2)}5802BR5913EASYTICKET6009SAO_PAULO62070503***6304ABCD`;
+    const mockPixCode = `00020126580014br.gov.bcb.pix0136${crypto.randomUUID()}520400005303986540${amount.toFixed(2)}5802BR5913EASYTICKET6009SAO_PAULO62070503***6304ABCD`;
 
     return new Response(
       JSON.stringify({

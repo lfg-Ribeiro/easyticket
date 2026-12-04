@@ -22,6 +22,8 @@ import { initMetaPixel, trackMetaEvent } from "@/lib/metaPixel";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { EVENT_FALLBACK_COVER, buildEventMeta, getSiteOrigin } from "@/lib/seo";
 import { getEventPath, isUuid } from "@/lib/eventUrl";
+import { groupSectorOffers, isSingleGeneralSector, startingPrice } from "@/lib/sectors";
+import { SectorPriceList } from "@/components/events/SectorPriceList";
 
 export default function EventDetail() {
   const params = useParams();
@@ -75,7 +77,7 @@ export default function EventDetail() {
             `
           id, slug, title, description, event_date, event_time,
           location, venue, cover_image_url, category, fee_absorbed, show_remaining_tickets, meta_pixel_id,
-          ticket_batches (id, name, price, available_quantity, status, is_active, sort_order)
+          ticket_batches (id, name, price, available_quantity, status, is_active, sort_order, sector_name)
         `,
           )
           .is("deleted_at", null)
@@ -89,19 +91,14 @@ export default function EventDetail() {
 
       if (data) {
         const batches = (data as any).ticket_batches || [];
-        // Prefer the batch explicitly marked as active (is_active = true).
-        // Fallback (e.g. new events with no manual selection): first batch with stock by sort order.
-        const activeBatch =
-          batches.find((b: any) => b.is_active && b.available_quantity > 0) ||
-          batches
-            .filter((b: any) => b.available_quantity > 0)
-            .sort(
-              (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
-            )[0];
-        const totalAvailable = batches.reduce(
-          (sum: number, b: any) => sum + (b.available_quantity || 0),
-          0,
-        );
+        // Um lote à venda por setor (Pista, VIP…), todos ao mesmo tempo. Eventos antigos
+        // têm só o setor "Geral" e continuam com um único lote ativo, como antes.
+        const sectors = groupSectorOffers(batches);
+        const available = sectors.filter((s) => !s.soldOut);
+        const single = isSingleGeneralSector(sectors);
+        const activeBatch = single ? available[0] : undefined;
+        const fromPrice = startingPrice(sectors);
+        const totalAvailable = available.reduce((sum, s) => sum + s.available, 0);
 
         setEvent({
           id: data.id,
@@ -113,14 +110,14 @@ export default function EventDetail() {
           location: data.location,
           venue: data.venue,
           image: data.cover_image_url || EVENT_FALLBACK_COVER,
-          price: activeBatch ? Number(activeBatch.price) : 0,
+          price: fromPrice ?? 0,
           category: data.category,
-          availableTickets: activeBatch
-            ? activeBatch.available_quantity
-            : totalAvailable,
+          availableTickets: totalAvailable,
           organizer: "",
-          activeBatchId: activeBatch?.id,
-          activeBatchName: activeBatch?.name,
+          activeBatchId: activeBatch?.batchId,
+          activeBatchName: activeBatch?.batchName,
+          sectors,
+          feeAbsorbed: !!(data as any).fee_absorbed,
           showRemainingTickets: !!data.show_remaining_tickets,
           metaPixelId: (data as any).meta_pixel_id || null,
         });
@@ -177,8 +174,11 @@ export default function EventDetail() {
     currency: "BRL",
   }).format(event.price);
 
-  // Sem ingressos disponíveis no lote ativo: a barra mobile mostra "Esgotado" e o checkout não abre
+  // Sem ingressos em nenhum setor: a barra mobile mostra "Esgotado" e o checkout não abre
   const soldOut = event.availableTickets <= 0;
+  const multiSector = !isSingleGeneralSector(event.sectors ?? []);
+  const sectorsOnSale = (event.sectors ?? []).filter((s) => !s.soldOut).length;
+  const sectorsOnSaleLabel = soldOut ? undefined : `${sectorsOnSale} setor${sectorsOnSale !== 1 ? "es" : ""}`;
 
   return (
     <MainLayout>
@@ -268,6 +268,9 @@ export default function EventDetail() {
                   </p>
                 </div>
               )}
+              {!isSingleGeneralSector(event.sectors ?? []) && (
+                <SectorPriceList sectors={event.sectors ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
+              )}
               <div className="mb-8">
                 <h2 className="text-base font-semibold text-foreground mb-2">
                   Sobre o evento
@@ -332,6 +335,9 @@ export default function EventDetail() {
                 </p>
               </div>
             )}
+            {!isSingleGeneralSector(event.sectors ?? []) && (
+              <SectorPriceList sectors={event.sectors ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
+            )}
             <div className="mb-6">
               <h2 className="text-base font-semibold text-foreground mb-2">
                 Sobre o evento
@@ -346,7 +352,7 @@ export default function EventDetail() {
 
       <MobilePurchaseBar
         priceLabel={formattedPrice}
-        batchName={event.activeBatchName}
+        batchName={multiSector ? sectorsOnSaleLabel : event.activeBatchName}
         soldOut={soldOut}
         onBuy={() => setDrawerOpen(true)}
       />

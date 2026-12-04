@@ -81,7 +81,7 @@ grant all on public.event_organizers to anon, authenticated, service_role;
 async function buildDb({ shim = true, withCourtesy = true } = {}) {
   const db = await newDb();
   await db.exec(SUPABASE_DEFAULT_PRIVS);
-  const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => !f.startsWith("20261118") });
+  const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
   if (base.length) throw new Error("base migrations failed: " + JSON.stringify(base));
   if (shim) {
     await db.exec(PROD_DRIFT_SHIM);
@@ -89,6 +89,9 @@ async function buildDb({ shim = true, withCourtesy = true } = {}) {
   let courtesy = [];
   if (withCourtesy) {
     courtesy = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f.startsWith("20261118") });
+    // migrations posteriores (algumas dependem dos helpers criados pela de cortesias)
+    const later = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261119" });
+    if (later.length) throw new Error("later migrations failed: " + JSON.stringify(later));
   }
   return { db, courtesy };
 }

@@ -125,31 +125,45 @@ serve(async (req) => {
     const { count: ticketCount } = await supabaseAdmin
       .from("tickets").select("id", { count: "exact", head: true }).eq("order_id", order.id);
     if (!ticketCount) {
-      const { data: full } = await supabaseAdmin
-        .from("orders").select("subtotal, buyer_cpf").eq("id", order.id).single();
-      const unitPrice = Number(full?.subtotal || 0) / Math.max(order.quantity, 1);
-      const { data: batches } = await supabaseAdmin
-        .from("ticket_batches").select("id, price, is_active").eq("event_id", order.event_id);
-      const batch = (batches || []).find((b) => Number(b.price) === unitPrice && b.is_active)
-        || (batches || []).find((b) => Number(b.price) === unitPrice);
       const { data: prof } = await supabaseAdmin
         .from("profiles").select("auth_id").ilike("email", order.buyer_email).maybeSingle();
-      const rows = Array.from({ length: order.quantity }, (_, i) => ({
-        order_id: order.id,
-        event_id: order.event_id,
-        batch_id: batch?.id ?? null,
-        qr_code: `TICKET-${order.id.slice(0, 8)}-${i + 1}-${Date.now().toString(36)}`.toUpperCase(),
-        holder_name: order.buyer_name,
-        holder_email: order.buyer_email,
-        holder_cpf: full?.buyer_cpf ? String(full.buyer_cpf).replace(/\D/g, "") : null,
-        check_in_status: "valid",
-        user_id: prof?.auth_id ?? null,
-      }));
-      const { error: tErr } = await supabaseAdmin.from("tickets").insert(rows);
-      if (tErr) console.error("❌ [WEBHOOK] Failed to re-issue tickets:", tErr);
-      else {
-        console.log(`🎫 [WEBHOOK] Re-issued ${rows.length} ticket(s) for expired-but-paid order ${order.id}`);
-        if (batch) await supabaseAdmin.rpc("consume_batch_tickets", { p_batch_id: batch.id, p_quantity: order.quantity });
+
+      // Pedidos novos (multi-setor): re-emite item por item (setor/lote/quantidade gravados
+      // em order_items) e baixa o estoque de cada lote, de forma atômica no banco.
+      const { data: reissue, error: reissueErr } = await supabaseAdmin
+        .rpc("reissue_order_tickets", { p_order_id: order.id, p_user_id: prof?.auth_id ?? null });
+
+      if (reissueErr) {
+        console.error("❌ [WEBHOOK] reissue_order_tickets failed:", reissueErr);
+      } else if (reissue?.legacy) {
+        // Pedido antigo (antes dos setores, sem order_items): caminho legado, adivinha o lote pelo preço
+        const { data: full } = await supabaseAdmin
+          .from("orders").select("subtotal, buyer_cpf").eq("id", order.id).single();
+        const unitPrice = Number(full?.subtotal || 0) / Math.max(order.quantity, 1);
+        const { data: batches } = await supabaseAdmin
+          .from("ticket_batches").select("id, price, is_active").eq("event_id", order.event_id);
+        const batch = (batches || []).find((b) => Number(b.price) === unitPrice && b.is_active)
+          || (batches || []).find((b) => Number(b.price) === unitPrice);
+        const rows = Array.from({ length: order.quantity }, (_, i) => ({
+          order_id: order.id,
+          event_id: order.event_id,
+          batch_id: batch?.id ?? null,
+          qr_code: `TICKET-${order.id.slice(0, 8)}-${i + 1}-${Date.now().toString(36)}`.toUpperCase(),
+          holder_name: order.buyer_name,
+          holder_email: order.buyer_email,
+          holder_cpf: full?.buyer_cpf ? String(full.buyer_cpf).replace(/\D/g, "") : null,
+          check_in_status: "valid",
+          user_id: prof?.auth_id ?? null,
+        }));
+        const { error: tErr } = await supabaseAdmin.from("tickets").insert(rows);
+        if (tErr) console.error("❌ [WEBHOOK] Failed to re-issue tickets:", tErr);
+        else {
+          console.log(`🎫 [WEBHOOK] Re-issued ${rows.length} legacy ticket(s) for expired-but-paid order ${order.id}`);
+          if (batch) await supabaseAdmin.rpc("consume_batch_tickets", { p_batch_id: batch.id, p_quantity: order.quantity });
+        }
+      } else {
+        console.log(`🎫 [WEBHOOK] Re-issued ${reissue?.issued ?? 0} ticket(s) for expired-but-paid order ${order.id}` +
+          (reissue?.oversold ? ` (⚠️ ${reissue.oversold} acima do estoque)` : ""));
       }
     }
 
@@ -161,6 +175,17 @@ serve(async (req) => {
         .select("title, event_date, event_time, venue")
         .eq("id", order.event_id)
         .single();
+
+      // Resumo por setor (ex.: "2x Pista · 1x VIP"); some quando é tudo do setor "Geral"
+      const { data: items } = await supabaseAdmin
+        .from("order_items").select("sector_name, quantity").eq("order_id", order.id);
+      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+      const sectorTotals = new Map<string, number>();
+      for (const it of items || []) sectorTotals.set(it.sector_name, (sectorTotals.get(it.sector_name) || 0) + it.quantity);
+      const showSectors = sectorTotals.size > 1 || (sectorTotals.size === 1 && !sectorTotals.has("Geral"));
+      const ticketsLabel = showSectors
+        ? [...sectorTotals].map(([name, qty]) => `${qty}x ${escapeHtml(name)}`).join(" · ")
+        : `${order.quantity}x`;
 
       const emailHtml = `
         <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff;">
@@ -177,7 +202,7 @@ serve(async (req) => {
               <table style="width: 100%; border-collapse: collapse;">
                 <tr><td style="padding: 8px 0; color: #64748b;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.event_date || ""} às ${eventData?.event_time || ""}</td></tr>
                 <tr><td style="padding: 8px 0; color: #64748b;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.venue || ""}</td></tr>
-                <tr><td style="padding: 8px 0; color: #64748b;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${order.quantity}x</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${ticketsLabel}</td></tr>
               </table>
             </div>
             <p style="color: #64748b; font-size: 14px; text-align: center;">Acesse o app para ver seu QR Code.</p>
