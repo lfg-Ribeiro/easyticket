@@ -91,3 +91,144 @@ export function buildEventMeta({ id, loading, event }: EventMetaInput): PageMeta
     url: event.slug ? `/event/${event.slug}` : event.id ? `/event/${event.id}` : id ? `/event/${id}` : undefined,
   };
 }
+
+/* ------------------------------------------------------------------ páginas institucionais */
+
+export const EVENTS_TITLE = pageTitle("Todos os eventos");
+export const EVENTS_DESCRIPTION =
+  "Veja todos os eventos com ingressos à venda no EasyTicket: festas, shows e baladas. Compre com PIX ou cartão e receba o QR Code na hora.";
+export const TERMS_TITLE = pageTitle("Termos de Uso");
+export const TERMS_DESCRIPTION =
+  "Termos de Uso do EasyTicket: regras de compra de ingressos, taxas de serviço, cancelamentos, transferências e responsabilidades de compradores e organizadores.";
+export const PRIVACY_TITLE = pageTitle("Política de Privacidade");
+export const PRIVACY_DESCRIPTION =
+  "Política de Privacidade do EasyTicket (LGPD): quais dados coletamos, para que usamos, cookies, compartilhamento e como exercer seus direitos.";
+
+/* ------------------------------------------------------------------ dados estruturados */
+
+/** Organização (o mesmo JSON-LD fixo do index.html). */
+export const ORGANIZATION_JSONLD = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: SITE_NAME,
+  url: `${PRODUCTION_ORIGIN}/`,
+  logo: `${PRODUCTION_ORIGIN}/android-chrome-512x512.png`,
+  email: "contato.easyticket@gmail.com",
+  telephone: "+5545920025315",
+  address: {
+    "@type": "PostalAddress",
+    addressLocality: "Foz do Iguaçu",
+    addressRegion: "PR",
+    addressCountry: "BR",
+  },
+  contactPoint: {
+    "@type": "ContactPoint",
+    contactType: "customer support",
+    email: "contato.easyticket@gmail.com",
+    telephone: "+5545920025315",
+    areaServed: "BR",
+    availableLanguage: ["Portuguese"],
+  },
+} as const;
+
+/** Fuso dos eventos (Brasil, sem horário de verão desde 2019). */
+const EVENT_UTC_OFFSET = "-03:00";
+
+/** "2026-12-20" + "22:00:00" -> "2026-12-20T22:00:00-03:00" (sem hora: só a data). */
+export function toEventIsoDate(date: string, time?: string | null): string {
+  const day = (date || "").slice(0, 10);
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(time ?? "");
+  if (!match) return day;
+  const [, h, m, s = "00"] = match;
+  return `${day}T${h.padStart(2, "0")}:${m}:${s}${EVENT_UTC_OFFSET}`;
+}
+
+const money = (value: number) => (Math.round(value * 100) / 100).toFixed(2);
+
+export interface EventJsonLdInput {
+  id: string;
+  slug?: string | null;
+  title: string;
+  description?: string;
+  date: string;
+  time?: string | null;
+  venue?: string;
+  location?: string;
+  image?: string;
+  price: number;
+  availableTickets: number;
+  sectors?: { price: number; soldOut: boolean }[];
+  combos?: { soldOut: boolean }[];
+}
+
+/** schema.org Event da página do evento (nome, data/hora, local, imagem e oferta em BRL). */
+export function buildEventJsonLd(event: EventJsonLdInput, origin: string = getSiteOrigin()): Record<string, unknown> {
+  const url = absoluteUrl(event.slug ? `/event/${event.slug}` : `/event/${event.id}`, origin);
+  const hasCover = !!event.image && event.image !== EVENT_FALLBACK_COVER;
+  const onSale = (event.sectors ?? []).filter((s) => !s.soldOut);
+  const combosOnSale = (event.combos ?? []).some((c) => !c.soldOut);
+  const inStock = event.availableTickets > 0 || combosOnSale;
+  const availability = `https://schema.org/${inStock ? "InStock" : "SoldOut"}`;
+  const prices = onSale.map((s) => s.price);
+
+  const offers =
+    prices.length > 1
+      ? {
+          "@type": "AggregateOffer",
+          url,
+          priceCurrency: "BRL",
+          lowPrice: money(Math.min(...prices)),
+          highPrice: money(Math.max(...prices)),
+          offerCount: prices.length,
+          availability,
+        }
+      : {
+          "@type": "Offer",
+          url,
+          priceCurrency: "BRL",
+          price: money(prices[0] ?? event.price ?? 0),
+          availability,
+        };
+
+  const description = (event.description ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+  return {
+    "@context": "https://schema.org",
+    "@type": "Event",
+    name: event.title,
+    ...(description ? { description } : {}),
+    startDate: toEventIsoDate(event.date, event.time),
+    eventStatus: "https://schema.org/EventScheduled",
+    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    location: {
+      "@type": "Place",
+      name: event.venue || event.location || SITE_NAME,
+      address: {
+        "@type": "PostalAddress",
+        ...(event.location ? { streetAddress: event.location } : {}),
+        addressCountry: "BR",
+      },
+    },
+    image: [hasCover ? absoluteUrl(event.image!, origin) : absoluteUrl(DEFAULT_OG_IMAGE_PATH, origin)],
+    url,
+    offers,
+    organizer: { "@type": "Organization", name: SITE_NAME, url: `${origin}/` },
+  };
+}
+
+/** Lista de eventos de /eventos (schema.org ItemList com o link de cada evento). */
+export function buildEventsListJsonLd(
+  events: { id: string; slug?: string | null; title: string }[],
+  origin: string = getSiteOrigin(),
+): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Eventos com ingressos à venda",
+    itemListElement: events.slice(0, 50).map((e, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      url: absoluteUrl(e.slug ? `/event/${e.slug}` : `/event/${e.id}`, origin),
+      name: e.title,
+    })),
+  };
+}

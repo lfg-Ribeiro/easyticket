@@ -12,6 +12,10 @@
       "destination": "/api/event-og?slug=:slug"
     },
     {
+      "source": "/sitemap-eventos.xml",
+      "destination": "/api/sitemap-events"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

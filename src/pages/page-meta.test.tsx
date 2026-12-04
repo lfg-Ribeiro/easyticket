@@ -101,12 +101,13 @@ describe("cobertura: toda página tem meta, e as privadas são noindex", () => {
   const PRIVATE = ["MyTickets", "Profile", "OrganizerDashboard", "OrganizerScan", "AdminUsers", "Validator", "UpdatePassword", "PurchaseSuccess", "NotFound"];
 
   it("encontra as páginas esperadas", () => {
-    expect(files.length).toBeGreaterThanOrEqual(13);
+    expect(files.length).toBeGreaterThanOrEqual(16);
+    expect(files).toEqual(expect.arrayContaining(["Index.tsx", "Events.tsx", "TermsOfUse.tsx", "PrivacyPolicy.tsx", "EventDetail.tsx"]));
   });
 
-  it.each(files)("%s usa usePageMeta", (file) => {
+  it.each(files)("%s usa usePageMeta/useDocumentMeta", (file) => {
     const source = fs.readFileSync(path.join(pagesDir, file), "utf8");
-    expect(source).toContain("usePageMeta(");
+    expect(source).toMatch(/use(PageMeta|DocumentMeta)\(/);
     const name = file.replace(".tsx", "");
     if (PRIVATE.includes(name)) expect(source).toMatch(/noindex:\s*true/);
   });

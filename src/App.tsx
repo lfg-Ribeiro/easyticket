@@ -13,7 +13,9 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { ProtectedOrganizerRoute } from "@/components/organizer/ProtectedOrganizerRoute";
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
 import { CookieBanner } from "@/components/CookieBanner";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import Index from "./pages/Index";
+import Events from "./pages/Events";
 import EventDetail from "./pages/EventDetail";
 import MyTickets from "./pages/MyTickets";
 import PurchaseSuccess from "./pages/PurchaseSuccess";
@@ -39,6 +41,7 @@ const AppContent = () => {
     <>
       <Routes>
         <Route path="/" element={<Index />} />
+        <Route path="/eventos" element={<Events />} />
         <Route path="/event/:slugOrId" element={<EventDetail />} />
         <Route path="/tickets" element={<MyTickets />} />
         <Route
@@ -76,6 +79,7 @@ const AppContent = () => {
 
       {!isValidatorPage && <FloatingWhatsApp />}
       {!isValidatorPage && <CookieBanner />}
+      <AnalyticsTracker />
     </>
   );
 };

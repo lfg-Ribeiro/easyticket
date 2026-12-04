@@ -2,32 +2,28 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Cookie } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-const STORAGE_KEY = "easyticket_cookie_consent_v1";
+import {
+  COOKIE_PREFERENCES_EVENT,
+  readConsent,
+  saveConsent,
+  type ConsentStatus,
+} from "@/lib/cookieConsent";
 
 export function CookieBanner() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) {
-        setVisible(true);
-      }
-    } catch {
-      setVisible(true);
-    }
+    // Sem escolha salva (ou storage bloqueado): mostra o banner
+    if (!readConsent()) setVisible(true);
+    // "Preferências de cookies" no rodapé reabre o banner
+    const reopen = () => setVisible(true);
+    window.addEventListener(COOKIE_PREFERENCES_EVENT, reopen);
+    return () => window.removeEventListener(COOKIE_PREFERENCES_EVENT, reopen);
   }, []);
 
-  const handleConsent = (choice: "accepted" | "essential_only") => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ status: choice, updatedAt: new Date().toISOString() }),
-      );
-    } catch {
-      // Ignora erro de storage em modo privado restrito
-    }
+  const handleConsent = (choice: ConsentStatus) => {
+    // Salva e avisa o analytics na hora (GA4/Vercel só rodam com "accepted")
+    saveConsent(choice);
     setVisible(false);
   };
 

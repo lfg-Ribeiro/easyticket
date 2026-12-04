@@ -16,6 +16,7 @@ import { isPaymentConfirmed } from "@/lib/payment-status";
 import { buildEventUrl, formatOrderRef, readPurchaseParams } from "@/lib/purchase";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { trackPurchase } from "@/lib/analytics";
 
 const FALLBACK_COVER = "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=800&h=500&fit=crop";
 const TICKET_FETCH_DELAY_MS = 1500;
@@ -191,6 +192,24 @@ export default function PurchaseSuccess() {
   }, [paymentId, orderId, paymentStatus]);
 
   const confirmed = paymentStatus === "confirmed";
+
+  // GA4 (só com consentimento de cookies): compra confirmada, uma vez por pedido
+  useEffect(() => {
+    if (!confirmed || loading || !orderId) return;
+    const value = order ? Number(order.total_amount) : params.total;
+    if (value === null || !Number.isFinite(value)) return;
+    trackPurchase({
+      transactionId: orderId,
+      value,
+      items: [
+        {
+          item_id: eventId || order?.event_id || "evento",
+          item_name: eventData?.title || "Ingresso",
+          quantity: order?.quantity ?? params.quantity,
+        },
+      ],
+    });
+  }, [confirmed, loading, orderId, order, params.total, params.quantity, eventId, eventData?.title]);
   const orderRef = formatOrderRef(orderId, order?.transaction_id ?? params.transactionId);
   const buyerName = order?.buyer_name || params.name;
   const buyerEmail = order?.buyer_email || params.email;

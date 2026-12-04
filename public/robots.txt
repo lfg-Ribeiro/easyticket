@@ -1,14 +1,22 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
+# EasyTicket — https://www.easyticket.dev.br
+# Páginas públicas (Home, eventos, termos, privacidade) podem ser rastreadas.
+# Áreas logadas, operacionais e de compra ficam fora dos buscadores.
 
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /dashboard
+Disallow: /organizer
+Disallow: /tickets
+Disallow: /meus-ingressos
+Disallow: /validator
+Disallow: /validador
+Disallow: /auth
+Disallow: /update-password
+Disallow: /profile
+Disallow: /purchase-success
+Disallow: /obrigado
+Disallow: /api/
+
+Sitemap: https://www.easyticket.dev.br/sitemap.xml
+Sitemap: https://www.easyticket.dev.br/sitemap-eventos.xml

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { openCookiePreferences } from "@/lib/cookieConsent";
 import { Mail, MessageCircle, MapPin, Ticket } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/contactInfo";
 
@@ -38,6 +39,14 @@ export function Footer() {
             <ul className="space-y-2 text-sm">
               <li>
                 <Link
+                  to="/eventos"
+                  className="hover:text-foreground transition-colors"
+                >
+                  Todos os eventos
+                </Link>
+              </li>
+              <li>
+                <Link
                   to="/saiba-mais"
                   className="hover:text-foreground transition-colors"
                 >
@@ -59,6 +68,15 @@ export function Footer() {
                 >
                   Política de Privacidade (LGPD)
                 </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={openCookiePreferences}
+                  className="hover:text-foreground transition-colors text-left"
+                >
+                  Preferências de cookies
+                </button>
               </li>
             </ul>
           </div>

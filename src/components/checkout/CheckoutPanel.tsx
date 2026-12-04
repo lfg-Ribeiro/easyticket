@@ -44,6 +44,7 @@ import {
 } from "@/components/checkout/SectorTicketSelector";
 import { describeCart, toCheckoutItems } from "@/lib/sectors";
 import { getFunctionErrorMessage } from "@/lib/functionError";
+import { cartToAnalyticsItems, trackBeginCheckout } from "@/lib/analytics";
 
 interface CheckoutPanelProps {
   event: Event;
@@ -156,6 +157,8 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       value: total,
       currency: "BRL",
     });
+    // GA4 (só com consentimento de cookies)
+    trackBeginCheckout({ value: total, items: cartToAnalyticsItems(event, cart.lines) });
     // Formato novo: items = [{ batch_id, quantity } | { combo_id, quantity }]. Com um único lote
     // avulso também vai o formato antigo (batch_id + quantity), que a versão anterior do
     // create-checkout entende. Com vários setores ou combos o formato antigo NÃO vai: uma versão

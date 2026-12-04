@@ -369,7 +369,9 @@ describe("vercel.json", () => {
   });
 
   it("a regra de SPA continua por último (navegadores normais seguem para o index.html)", () => {
-    expect(rest).toEqual([{ source: "/(.*)", destination: "/index.html" }]);
+    expect(rest[rest.length - 1]).toEqual({ source: "/(.*)", destination: "/index.html" });
+    // antes da regra de SPA só pode haver o sitemap dinâmico dos eventos
+    expect(rest.slice(0, -1)).toEqual([{ source: "/sitemap-eventos.xml", destination: "/api/sitemap-events" }]);
   });
 
   it("a função existe e exporta um handler", () => {

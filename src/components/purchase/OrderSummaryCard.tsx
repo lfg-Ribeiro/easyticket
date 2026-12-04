@@ -43,7 +43,8 @@ export function OrderSummaryCard({ event, quantity, batchName, buyerName, buyerE
   return (
     <section aria-label="Resumo do pedido" className="overflow-hidden rounded-2xl bg-card shadow-card">
       <div className="relative h-32 overflow-hidden">
-        <img src={event.image} alt="" className="h-full w-full object-cover" />
+        {/* decorativa: o título do evento está logo abaixo, em texto */}
+        <img src={event.image} alt="" aria-hidden="true" className="h-full w-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-t from-foreground/80 via-foreground/20 to-transparent" />
         <h2 className="absolute bottom-3 left-4 right-4 line-clamp-2 text-lg font-bold leading-tight text-card drop-shadow">
           {event.title}

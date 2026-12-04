@@ -1,8 +1,11 @@
 import { Link } from "react-router-dom";
 import { FileText, Mail, MessageCircle, ArrowLeft } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/contactInfo";
+import { usePageMeta } from "@/hooks/usePageMeta";
+import { TERMS_DESCRIPTION, TERMS_TITLE } from "@/lib/seo";
 
 export default function TermsOfUse() {
+  usePageMeta({ title: TERMS_TITLE, description: TERMS_DESCRIPTION, url: "/termos" });
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="max-w-4xl mx-auto px-4 py-12 sm:py-16">

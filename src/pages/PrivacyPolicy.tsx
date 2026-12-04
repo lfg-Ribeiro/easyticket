@@ -1,8 +1,11 @@
 import { Link } from "react-router-dom";
 import { ShieldCheck, Mail, MessageCircle, ArrowLeft } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/contactInfo";
+import { usePageMeta } from "@/hooks/usePageMeta";
+import { PRIVACY_DESCRIPTION, PRIVACY_TITLE } from "@/lib/seo";
 
 export default function PrivacyPolicy() {
+  usePageMeta({ title: PRIVACY_TITLE, description: PRIVACY_DESCRIPTION, url: "/privacidade" });
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="max-w-4xl mx-auto px-4 py-12 sm:py-16">
@@ -119,6 +122,15 @@ export default function PrivacyPolicy() {
                 manutenção de registros fiscais, contábeis e de transações
                 financeiras exigidos pela legislação brasileira.
               </li>
+              <li>
+                <strong className="text-foreground">
+                  Consentimento (Art. 7º, I):
+                </strong>{" "}
+                métricas de audiência (Vercel Web Analytics e, quando ativo,
+                Google Analytics 4) só são coletadas depois que você clica em
+                “Aceitar cookies”. Você pode mudar essa escolha a qualquer
+                momento em “Preferências de cookies”, no rodapé do site.
+              </li>
             </ul>
           </section>
 
@@ -158,6 +170,14 @@ export default function PrivacyPolicy() {
                 provedores de hospedagem, banco de dados e envio de ingressos
                 por e-mail sujeitos a rigorosos padrões de criptografia e
                 controle de acesso.
+              </li>
+              <li>
+                <strong className="text-foreground">
+                  Ferramentas de Métricas (Vercel e Google):
+                </strong>{" "}
+                somente com o seu consentimento, recebem dados de navegação
+                (páginas visitadas, dispositivo e etapas da compra), sem nome,
+                e-mail, CPF ou QR Code.
               </li>
             </ul>
           </section>

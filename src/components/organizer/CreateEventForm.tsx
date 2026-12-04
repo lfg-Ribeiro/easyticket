@@ -565,7 +565,11 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
                 />
                 {coverPreview ? (
                   <div className="relative rounded-xl overflow-hidden">
-                    <img src={coverPreview} alt="Cover preview" className="w-full h-40 object-cover" />
+                    <img
+                      src={coverPreview}
+                      alt={formData.title.trim() ? `Pré-visualização da capa do evento ${formData.title.trim()}` : "Pré-visualização da capa do evento"}
+                      className="w-full h-40 object-cover"
+                    />
                     <button
                       type="button"
                       onClick={(e) => {

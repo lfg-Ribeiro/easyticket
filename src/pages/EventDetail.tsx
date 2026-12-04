@@ -20,8 +20,9 @@ import { toast } from "@/hooks/use-toast";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { initMetaPixel, trackMetaEvent } from "@/lib/metaPixel";
 import { usePageMeta } from "@/hooks/usePageMeta";
-import { EVENT_FALLBACK_COVER, buildEventMeta, getSiteOrigin } from "@/lib/seo";
+import { EVENT_FALLBACK_COVER, buildEventMeta, getSiteOrigin, buildEventJsonLd } from "@/lib/seo";
 import { getEventPath, isUuid } from "@/lib/eventUrl";
+import { trackViewEvent } from "@/lib/analytics";
 import { groupSectorOffers, isSingleGeneralSector, startingPrice } from "@/lib/sectors";
 import { SectorPriceList } from "@/components/events/SectorPriceList";
 import { ComboShowcase } from "@/components/events/ComboShowcase";
@@ -63,7 +64,11 @@ export default function EventDetail() {
   eventRef.current = event;
 
   // Título, descrição e imagem de compartilhamento do evento assim que ele carrega
-  usePageMeta(buildEventMeta({ id, loading, event }));
+  // SEO: título/descrição/og:image do evento + schema.org Event (JSON-LD) para o Google
+  usePageMeta({
+    ...buildEventMeta({ id, loading, event }),
+    jsonLd: !loading && event ? buildEventJsonLd(event) : null,
+  });
 
   // Guarda ?ref= (ou ?utm_source=) por 7 dias, para sobreviver a um login/cadastro em /auth
   // (a chave é sempre o id real do evento, que é o que o checkout usa para ler a indicação)
@@ -157,6 +162,11 @@ export default function EventDetail() {
 
     fetchEvent();
   }, [id]);
+
+  // GA4 (só com consentimento de cookies): visualização do evento
+  useEffect(() => {
+    if (event) trackViewEvent({ id: event.id, title: event.title, price: event.price, category: event.category });
+  }, [event?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!event || !initMetaPixel(event.metaPixelId)) return;

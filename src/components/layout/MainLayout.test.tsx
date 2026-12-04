@@ -4,6 +4,7 @@ import { MainLayout } from "./MainLayout";
 
 vi.mock("./Header", () => ({ Header: () => <header>header</header> }));
 vi.mock("./MobileNav", () => ({ MobileNav: () => <nav>nav</nav> }));
+vi.mock("./Footer", () => ({ Footer: () => <footer>rodapé</footer> }));
 
 describe("MainLayout — sem rolagem horizontal", () => {
   it("corta overflow horizontal no celular e usa 'clip' no desktop (preserva o sticky do checkout)", () => {
@@ -23,6 +24,7 @@ describe("MainLayout — sem rolagem horizontal", () => {
         <p>x</p>
       </MainLayout>,
     );
-    expect(screen.getByText("x").closest("main")).toHaveClass("pb-20", "md:pb-0");
+    // a folga fica embaixo do rodapé (último bloco antes da MobileNav fixa)
+    expect(screen.getByText("rodapé").parentElement).toHaveClass("pb-20", "md:pb-0");
   });
 });
