@@ -58,6 +58,7 @@ export default function PurchaseSuccess() {
 
   const [loading, setLoading] = useState(hasReference);
   const [eventId, setEventId] = useState(paramEventId);
+  const [eventSlug, setEventSlug] = useState<string | null>(null);
   const [eventData, setEventData] = useState<PurchaseEventInfo | null>(null);
   const [order, setOrder] = useState<OrderInfo | null>(null);
   const [qrCodes, setQrCodes] = useState<string[]>(qrCodeFromUrl ? [qrCodeFromUrl] : []);
@@ -92,12 +93,13 @@ export default function PurchaseSuccess() {
       if (resolvedEventId) {
         const { data } = await supabase
           .from("events")
-          .select("title, cover_image_url, event_date, event_time, venue, location")
+          .select("slug, title, cover_image_url, event_date, event_time, venue, location")
           .eq("id", resolvedEventId)
           .maybeSingle();
         if (!active) return;
         if (data) {
           setEventId(resolvedEventId);
+          setEventSlug(data.slug ?? null);
           setEventData({
             title: data.title,
             image: data.cover_image_url || FALLBACK_COVER,
@@ -221,7 +223,7 @@ export default function PurchaseSuccess() {
 
   const handleShare = async () => {
     if (!eventData || !eventId) return;
-    const url = buildEventUrl(eventId);
+    const url = buildEventUrl(eventSlug || eventId);
 
     if (typeof navigator.share === "function") {
       try {

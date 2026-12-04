@@ -63,6 +63,12 @@ const paidTicket = (id: string, name: string) => ({
   created_at: "2026-11-17T10:00:00Z",
 });
 
+/** Cartão de métrica (MetricCard) pelo rótulo; ignora o mesmo texto em cabeçalhos de tabela. */
+const metricCard = async (label: string) => {
+  const matches = await screen.findAllByText(label);
+  return matches.map((el) => el.closest("div.rounded-2xl")).find(Boolean) as HTMLElement;
+};
+
 beforeEach(() => {
   auth.value = { ...auth.value, user: { id: "u1", email: "produtor@x.com" } };
   mock.state.queries = [];
@@ -106,10 +112,12 @@ describe("Painel do organizador — cortesias não distorcem vendas nem receita"
   it("'Ingressos Vendidos', receita e vendidos por evento ignoram as 23 cortesias existentes", async () => {
     render(<OrganizerDashboard />);
 
-    const soldLabel = await screen.findByText("Ingressos Vendidos");
-    await waitFor(() => expect(soldLabel.closest("div")).toHaveTextContent("7"));
-    expect(soldLabel.closest("div")).not.toHaveTextContent("30");
-    expect(soldLabel.closest("div")).not.toHaveTextContent("27");
+    // "Ingressos Vendidos" também é título de coluna no relatório de comissionados:
+    // escolhe o cartão de métrica (e não o cabeçalho da tabela)
+    const soldCard = await metricCard("Ingressos Vendidos");
+    await waitFor(() => expect(soldCard).toHaveTextContent("7"));
+    expect(soldCard).not.toHaveTextContent("30");
+    expect(soldCard).not.toHaveTextContent("27");
 
     const grossLabel = screen.getByText("Total Bruto");
     expect(grossLabel.closest("div")).toHaveTextContent(/R\$\s*700,00/);
@@ -120,7 +128,7 @@ describe("Painel do organizador — cortesias não distorcem vendas nem receita"
 
   it("nenhum cálculo de vendas lê a tabela de ingressos sem excluir cortesias", async () => {
     render(<OrganizerDashboard />);
-    await screen.findByText("Ingressos Vendidos");
+    await metricCard("Ingressos Vendidos");
     await waitFor(() => expect(mock.state.queries.some((q) => q.table === "tickets")).toBe(true));
 
     const ticketReads = mock.state.queries.filter((q) => q.table === "tickets" && q.op === "select");

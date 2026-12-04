@@ -30,7 +30,7 @@ const AppContent = () => {
     <>
       <Routes>
         <Route path="/" element={<Index />} />
-        <Route path="/event/:id" element={<EventDetail />} />
+        <Route path="/event/:slugOrId" element={<EventDetail />} />
         <Route path="/tickets" element={<MyTickets />} />
         <Route path="/meus-ingressos" element={<Navigate to="/tickets" replace />} />
         <Route path="/purchase-success" element={<PurchaseSuccess />} />

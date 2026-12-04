@@ -320,7 +320,8 @@ const after = {
 ok("nenhum pedido criado por cortesias", after.orders === before.orders);
 ok("estoque dos lotes pagos intacto", after.avail === before.avail);
 ok("receita e ingressos vendidos (por pedidos) intactos", after.revenue === before.revenue && after.sold === before.sold);
-ok("get_sales_by_day ignora cortesias", await (async () => { const r = await q("select coalesce(sum(tickets_sold),0)::int n, coalesce(sum(revenue),0)::numeric n2 from public.get_sales_by_day(now() - interval '1 day', now() + interval '1 day')"); return Number(r.rows[0].n) === 2 && Number(r.rows[0].n2) === 105; })());
+// (desde 20261201230000 a função tem o parâmetro p_event_ids e a receita é o subtotal, sem a taxa: 100, não 105)
+ok("get_sales_by_day ignora cortesias", await (async () => { const r = await q("select coalesce(sum(tickets_sold),0)::int n, coalesce(sum(revenue),0)::numeric n2 from public.get_sales_by_day(now() - interval '1 day', now() + interval '1 day', null::uuid[])"); return Number(r.rows[0].n) === 2 && Number(r.rows[0].n2) === 100; })());
 ok("há muitas cortesias no banco (para o teste ser relevante)", await num(db, "select count(*) n from public.tickets where is_complimentary") > 25);
 
 console.log(`\nRESULTADO: ${pass} passaram, ${fail} falharam`);

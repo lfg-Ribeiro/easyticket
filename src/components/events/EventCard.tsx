@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Calendar, MapPin } from "lucide-react";
 import { Event } from "@/types/event";
 import { cn } from "@/lib/utils";
+import { getEventPath } from "@/lib/eventUrl";
 
 interface EventCardProps {
   event: Event;
@@ -21,7 +22,7 @@ export function EventCard({ event, className }: EventCardProps) {
   }).format(event.price);
 
   return (
-    <Link to={`/event/${event.id}`} className={cn("block group", className)}>
+    <Link to={getEventPath(event)} className={cn("block group", className)}>
       <article className="overflow-hidden rounded-2xl bg-card shadow-card transition-all duration-300 hover:shadow-elevated hover:-translate-y-1">
         <div className="relative aspect-[16/10] overflow-hidden">
           <img

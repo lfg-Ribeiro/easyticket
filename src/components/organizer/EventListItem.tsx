@@ -9,11 +9,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "@/hooks/use-toast";
+import { getEventPath } from "@/lib/eventUrl";
 import { formatEventDate } from "@/lib/utils";
 
 interface EventListItemProps {
   event: {
     id: string;
+    slug?: string | null;
     title: string;
     date: string;
     time: string;
@@ -36,7 +38,7 @@ export function EventListItem({ event, soldCount, revenue, onEdit, canManage = f
   }).format(revenue);
 
   const handleCopyLink = () => {
-    const url = `https://www.easyticket.dev.br/event/${event.id}`;
+    const url = `https://www.easyticket.dev.br${getEventPath(event)}`;
     navigator.clipboard.writeText(url);
     toast({ title: "Link copiado!", description: "URL do evento copiada para a área de transferência." });
   };
@@ -79,7 +81,7 @@ export function EventListItem({ event, soldCount, revenue, onEdit, canManage = f
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => navigate(`/event/${event.id}`)}>
+                <DropdownMenuItem onClick={() => navigate(getEventPath(event))}>
                   <Eye className="h-4 w-4 mr-2" />
                   Visualizar
                 </DropdownMenuItem>

@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { FieldError } from "@/components/ui/field-error";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
 import { cn } from "@/lib/utils";
+import { finalizeSlug, sanitizeSlugInput, slugPreview, slugifyTitle } from "@/lib/eventUrl";
 import {
   ERROR_SELECT_CLASS,
   describedBy,
@@ -94,6 +95,7 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
     location: "",
     description: "",
     category: "",
+    slug: "",
   });
   const { errors, setErrors, revalidate, clearErrors } = useFieldErrors<EventField>();
   const [batchErrors, setBatchErrors] = useState<Record<string, BatchErrors>>({});
@@ -203,7 +205,7 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
     setCoverFile(null);
     setCoverPreview(null);
     setBatches([{ id: "1", name: "Lote 1", price: "", quantity: "" }]);
-    setFormData({ title: "", date: "", time: "", location: "", description: "", category: "" });
+    setFormData({ title: "", date: "", time: "", location: "", description: "", category: "", slug: "" });
     nextBatchId.current = 2;
     clearErrors();
     setBatchErrors({});
@@ -250,6 +252,8 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
         .insert({
           organizer_id: user.id,
           title: formData.title,
+          // vazio: o banco gera o slug a partir do título; preenchido: só sanitizado (duplicata => 23505)
+          ...(finalizeSlug(formData.slug) ? { slug: finalizeSlug(formData.slug) } : {}),
           description: formData.description || null,
           event_date: formData.date,
           event_time: formData.time,
@@ -266,6 +270,12 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
 
       if (eventError) {
         console.error("Event error:", eventError);
+        if (eventError.code === "23505" && /slug/i.test(`${eventError.message} ${eventError.details ?? ""}`)) {
+          setErrors({ slug: "Este link já está em uso por outro evento. Escolha outro." });
+          setCurrentStep(1);
+          focusFirstInvalid(contentRef.current);
+          return;
+        }
         toast({ title: "Erro ao criar evento", description: eventError.message, variant: "destructive" });
         return;
       }
@@ -372,6 +382,29 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
               />
               <FieldError id="event-title" message={errors.title} />
             </div>
+
+              <div>
+                <Label htmlFor="event-slug" className="text-sm font-semibold">
+                  Link personalizado (Slug)
+                </Label>
+                <Input
+                  id="event-slug"
+                  value={formData.slug}
+                  onChange={(e) => setEventField("slug", sanitizeSlugInput(e.target.value))}
+                  placeholder="pul_pari_ursanos"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className={errorClass(errors.slug)}
+                  aria-invalid={errors.slug ? true : undefined}
+                  aria-describedby={describedBy("event-slug", errors.slug)}
+                />
+                <p className="mt-1 break-all text-xs text-muted-foreground" data-testid="slug-preview">
+                  {slugPreview(formData.slug || slugifyTitle(formData.title) || "pul_pari_ursanos")}
+                  {!formData.slug && " (gerado automaticamente a partir do nome; edite para personalizar)"}
+                </p>
+                <FieldError id="event-slug" message={errors.slug} />
+              </div>
 
             {/* Categoria */}
             <div className="space-y-2">

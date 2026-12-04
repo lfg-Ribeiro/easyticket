@@ -15,25 +15,29 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
+import { CourtesyListSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { courtesyStatusLabel, visibleProducerCourtesies, type CourtesyTicket } from "@/lib/courtesy";
 
 interface CourtesyListProps {
   events: { id: string; title: string }[];
   /** Muda quando uma nova cortesia é emitida, para recarregar a lista. */
   refreshKey?: number;
+  /** Eventos ainda carregando: sem isso a lista piscava "Nenhuma cortesia" antes de conhecer os eventos. */
+  eventsLoading?: boolean;
 }
 
 /**
  * Aba/seção "Cortesias" do produtor: lista SOMENTE courtesy_type = 'organizer'.
  * As cortesias 'admin' (donos da plataforma) nunca aparecem aqui nem no contador.
  */
-export function CourtesyList({ events, refreshKey = 0 }: CourtesyListProps) {
+export function CourtesyList({ events, refreshKey = 0, eventsLoading = false }: CourtesyListProps) {
   const [tickets, setTickets] = useState<CourtesyTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [eventFilter, setEventFilter] = useState("all");
   const [toRevoke, setToRevoke] = useState<CourtesyTicket | null>(null);
   const [revoking, setRevoking] = useState(false);
 
+  const isLoading = loading || eventsLoading;
   const eventTitles = useMemo(() => new Map(events.map((event) => [event.id, event.title])), [events]);
 
   const load = useCallback(async () => {
@@ -103,8 +107,8 @@ export function CourtesyList({ events, refreshKey = 0 }: CourtesyListProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {loading ? (
-            <Skeleton className="inline-block h-4 w-24 align-middle" />
+          {isLoading ? (
+            <Skeleton className="inline-block h-5 w-28 align-middle" />
           ) : (
             <>
               <span className="font-semibold text-foreground">{visible.length}</span>{" "}
@@ -127,13 +131,8 @@ export function CourtesyList({ events, refreshKey = 0 }: CourtesyListProps) {
         </select>
       </div>
 
-      {loading ? (
-        <div className="space-y-2" role="status" aria-busy="true">
-          <span className="sr-only">Carregando cortesias…</span>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} aria-hidden="true" className="h-12 w-full" />
-          ))}
-        </div>
+      {isLoading ? (
+        <CourtesyListSkeleton />
       ) : visible.length === 0 ? (
         <div className="rounded-2xl bg-secondary py-10 text-center">
           <Gift className="mx-auto mb-2 h-8 w-8 text-muted-foreground" aria-hidden="true" />

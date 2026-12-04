@@ -18,6 +18,7 @@ import {
   validateCardExpiry,
   validateCpf,
   validateEventBasics,
+  validateEventSlug,
   validateFullName,
   validateNewPassword,
   validatePassword,
@@ -230,5 +231,31 @@ describe("comissionados / atléticas", () => {
   it("formulário exige nome e código; comissão é opcional", () => {
     expect(Object.keys(validateAffiliate({ name: "", refCode: "", commission: "" }))).toEqual(["name", "refCode"]);
     expect(validateAffiliate({ name: "Atlética Engenharia", refCode: "atletica_engenharia", commission: "" })).toEqual({});
+  });
+});
+
+describe("link personalizado do evento (slug)", () => {
+  it("é opcional: vazio vale (o banco gera a partir do nome)", () => {
+    expect(validateEventSlug("")).toBeUndefined();
+    expect(validateEventSlug("   ")).toBeUndefined();
+  });
+
+  it("aceita letras minúsculas, números, _ e -", () => {
+    ["pul_pari_ursanos", "festa-2026", "abc", "a1_b2-c3"].forEach((slug) => expect(validateEventSlug(slug)).toBeUndefined());
+  });
+
+  it("recusa formato inválido, curto, longo ou parecido com UUID", () => {
+    expect(validateEventSlug("Pul Pari")).toMatch(/apenas letras minúsculas/);
+    expect(validateEventSlug("_abc")).toMatch(/comece com letra ou número/);
+    expect(validateEventSlug("ab")).toBe("O link deve ter pelo menos 3 caracteres");
+    expect(validateEventSlug("a".repeat(81))).toBe("Link muito longo (máx. 80 caracteres)");
+    expect(validateEventSlug("123e4567-e89b-12d3-a456-426614174000")).toMatch(/não pareça um código/);
+  });
+
+  it("entra em validateEventBasics só quando inválido (campos antigos não mudam)", () => {
+    const ok = { title: "Festa", category: "Shows", date: "2026-12-01", time: "22:00", location: "Foz" };
+    expect(validateEventBasics(ok)).toEqual({});
+    expect(validateEventBasics({ ...ok, slug: "pul_pari" })).toEqual({});
+    expect(validateEventBasics({ ...ok, slug: "ab" })).toEqual({ slug: "O link deve ter pelo menos 3 caracteres" });
   });
 });

@@ -40,6 +40,7 @@ interface DBEvent {
   cover_image_url: string | null;
   category: string;
   published: boolean;
+  slug?: string | null;
   deleted_at?: string | null;
 }
 
@@ -217,6 +218,7 @@ export default function OrganizerDashboard() {
 
   const eventListItems = myEvents.map((e) => ({
     id: e.id,
+    slug: e.slug,
     title: e.title,
     date: e.event_date,
     time: e.event_time,
@@ -299,7 +301,7 @@ export default function OrganizerDashboard() {
         </section>
 
         {/* Cortesias (Emitir Cortesia / Cortesia Master) — nunca entram em vendas ou receita */}
-        <CourtesySection events={myEvents} />
+        <CourtesySection events={myEvents} eventsLoading={loading} />
 
         {/* Atléticas & Comissionados (Roadmap 3.3): links ?ref= e relatório por indicação */}
         {!loading && myEvents.length > 0 && (

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AffiliateReportSkeleton, AffiliatesListSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
@@ -41,7 +41,7 @@ import {
 } from "@/lib/validation";
 
 interface AffiliatesSectionProps {
-  events: { id: string; title: string }[];
+  events: { id: string; title: string; slug?: string | null }[];
 }
 
 const EMPTY: AffiliateValues = { name: "", refCode: "", commission: "" };
@@ -169,7 +169,8 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
   };
 
   const copyLink = async (code: string) => {
-    const link = buildReferralLink(eventId, code);
+    // o link de indicação usa o slug do evento (/event/pul_pari_ursanos?ref=…)
+    const link = buildReferralLink(selectedEvent?.slug || eventId, code);
     try {
       await navigator.clipboard.writeText(link);
       toast({ title: "Link copiado!", description: link });
@@ -282,7 +283,8 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
               </Button>
             </form>
 
-            {affiliates.length > 0 && (
+            {loading && <AffiliatesListSkeleton />}
+            {!loading && affiliates.length > 0 && (
               <ul className="divide-y divide-border" aria-label="Comissionados cadastrados">
                 {affiliates.map((affiliate) => (
                   <li key={affiliate.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -324,11 +326,7 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
             </div>
 
             {loading ? (
-              <div className="space-y-2" role="status" aria-busy="true">
-                <span className="sr-only">Carregando relatório…</span>
-                <Skeleton aria-hidden="true" className="h-16 w-full" />
-                <Skeleton aria-hidden="true" className="h-32 w-full" />
-              </div>
+              <AffiliateReportSkeleton />
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

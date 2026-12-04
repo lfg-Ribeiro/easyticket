@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { FieldError } from "@/components/ui/field-error";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
 import { cn } from "@/lib/utils";
+import { EditEventFormSkeleton } from "@/components/organizer/OrganizerSkeletons";
+import { finalizeSlug, sanitizeSlugInput, slugPreview } from "@/lib/eventUrl";
 import {
   ERROR_SELECT_CLASS,
   describedBy,
@@ -90,6 +92,7 @@ const soldOf = (batch: BatchRow) =>
 /** Campo do formulário -> campo de validação. */
 const EVENT_FIELD_MAP = {
   title: "title",
+  slug: "slug",
   category: "category",
   event_date: "date",
   event_time: "time",
@@ -98,12 +101,14 @@ const EVENT_FIELD_MAP = {
 
 const basicsFrom = (f: {
   title: string;
+  slug?: string;
   category: string;
   event_date: string;
   event_time: string;
   location: string;
 }): EventBasics => ({
   title: f.title,
+  slug: f.slug,
   category: f.category,
   date: f.event_date,
   time: f.event_time,
@@ -130,8 +135,10 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
   const canEditTracking = isAdmin || isMasterAdmin;
   const [metaTracking, setMetaTracking] = useState<MetaTrackingValue>({ pixelId: "", capiToken: "" });
   const [metaLoading, setMetaLoading] = useState(false);
+  const [originalSlug, setOriginalSlug] = useState("");
   const [form, setForm] = useState({
     title: "",
+    slug: "",
     description: "",
     event_date: "",
     event_time: "",
@@ -146,6 +153,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
     organizer_id: "",
   });
   const { errors, setErrors, revalidate, clearErrors } = useFieldErrors<EventField>();
+  const slugChanged = !!originalSlug && !!finalizeSlug(form.slug) && finalizeSlug(form.slug) !== originalSlug;
   const [batchErrors, setBatchErrors] = useState<Record<string, BatchErrors>>({});
   const [batchesError, setBatchesError] = useState<string | undefined>();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -184,8 +192,10 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
       return;
     }
 
+    setOriginalSlug(ev.slug ?? "");
     setForm({
       title: ev.title ?? "",
+      slug: ev.slug ?? "",
       description: ev.description ?? "",
       event_date: ev.event_date ?? "",
       event_time: (ev.event_time ?? "").slice(0, 5),
@@ -338,6 +348,8 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
         .from("events")
         .update({
           title: form.title,
+          // em branco: o banco mantém o link atual; preenchido: só sanitizado (duplicata => 23505)
+          ...(finalizeSlug(form.slug) ? { slug: finalizeSlug(form.slug) } : {}),
           description: form.description || null,
           event_date: form.event_date,
           event_time: form.event_time,
@@ -353,6 +365,12 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
         .eq("id", eventId);
 
       if (evError) {
+        if (evError.code === "23505" && /slug/i.test(`${evError.message} ${evError.details ?? ""}`)) {
+          setErrors({ slug: "Este link já está em uso por outro evento. Escolha outro." });
+          focusFirstInvalid(contentRef.current);
+          setSaving(false);
+          return;
+        }
         toast({ title: "Erro ao salvar evento", description: evError.message, variant: "destructive" });
         return;
       }
@@ -469,9 +487,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
           </DialogHeader>
 
           {loading ? (
-            <div className="flex-1 flex items-center justify-center py-16">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
+            <EditEventFormSkeleton />
           ) : (
             <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
               {/* Status */}
@@ -523,6 +539,29 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
                   aria-describedby={describedBy("edit-title", errors.title)}
                 />
                 <FieldError id="edit-title" message={errors.title} />
+              </div>
+
+              <div>
+                <Label htmlFor="edit-slug" className="text-sm font-semibold">
+                  Link personalizado (Slug)
+                </Label>
+                <Input
+                  id="edit-slug"
+                  value={form.slug}
+                  onChange={(e) => setField("slug", sanitizeSlugInput(e.target.value))}
+                  placeholder="pul_pari_ursanos"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className={errorClass(errors.slug)}
+                  aria-invalid={errors.slug ? true : undefined}
+                  aria-describedby={describedBy("edit-slug", errors.slug)}
+                />
+                <p className="mt-1 break-all text-xs text-muted-foreground" data-testid="slug-preview">
+                  {slugPreview(form.slug || originalSlug || "…")}
+                  {slugChanged && " — o endereço antigo deixa de funcionar (links com o ID continuam valendo)."}
+                </p>
+                <FieldError id="edit-slug" message={errors.slug} />
               </div>
 
               <div className="space-y-2">

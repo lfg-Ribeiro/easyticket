@@ -124,6 +124,7 @@ export type Database = {
           organizer_id: string
           published: boolean
           show_remaining_tickets: boolean
+          slug: string | null
           title: string
           updated_at: string
           venue: string
@@ -145,6 +146,7 @@ export type Database = {
           organizer_id: string
           published?: boolean
           show_remaining_tickets?: boolean
+          slug?: string | null
           title: string
           updated_at?: string
           venue: string
@@ -165,6 +167,7 @@ export type Database = {
           organizer_id?: string
           published?: boolean
           show_remaining_tickets?: boolean
+          slug?: string | null
           title?: string
           updated_at?: string
           venue?: string

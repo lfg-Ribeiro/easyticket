@@ -14,6 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { AdminUsersListSkeleton } from "@/components/organizer/OrganizerSkeletons";
 
 type Role = "admin" | "organizer" | "validator" | "user";
 interface AdminUser { id: string; email: string; roles: string[]; event_ids: string[] }
@@ -101,7 +102,7 @@ export default function AdminUsers() {
         </div>
         <Input placeholder="Buscar por e-mail" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
         {busy ? (
-          <p className="text-muted-foreground py-8 text-center">Carregando...</p>
+          <AdminUsersListSkeleton />
         ) : (
           <div className="rounded-xl border border-border divide-y divide-border bg-card">
             {filtered.map((u) => (

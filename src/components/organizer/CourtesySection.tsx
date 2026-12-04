@@ -10,6 +10,8 @@ import { isPlatformOwner } from "@/lib/permissions";
 interface CourtesySectionProps {
   /** Eventos visíveis para quem está logado (os do produtor, ou todos para admin/master). */
   events: { id: string; title: string; event_date?: string | null }[];
+  /** Eventos ainda carregando (a lista mostra o esqueleto em vez de piscar "vazio"). */
+  eventsLoading?: boolean;
 }
 
 /**
@@ -17,7 +19,7 @@ interface CourtesySectionProps {
  *  - "Emitir Cortesia" (3.2): produtores/admins, para os eventos que enxergam;
  *  - "Cortesia Master" (3.1): SOMENTE donos da plataforma (permissions.ts); a RPC valida de novo no servidor.
  */
-export function CourtesySection({ events }: CourtesySectionProps) {
+export function CourtesySection({ events, eventsLoading = false }: CourtesySectionProps) {
   const { user, canAccessOrganizer } = useAuth();
   const [issueOpen, setIssueOpen] = useState(false);
   const [masterOpen, setMasterOpen] = useState(false);
@@ -48,7 +50,7 @@ export function CourtesySection({ events }: CourtesySectionProps) {
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-6">
-        <CourtesyList events={events} refreshKey={refreshKey} />
+        <CourtesyList events={events} refreshKey={refreshKey} eventsLoading={eventsLoading} />
       </div>
 
       <IssueCourtesyModal

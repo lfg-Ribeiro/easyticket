@@ -29,6 +29,7 @@ const Index = () => {
         .select(
           `
           id,
+          slug,
           title,
           description,
           event_date,
@@ -72,6 +73,7 @@ const Index = () => {
 
           return {
             id: e.id,
+            slug: e.slug ?? null,
             title: e.title,
             description: e.description || "",
             date: e.event_date,

@@ -114,3 +114,167 @@ export function EventListSkeleton({ count = 3 }: { count?: number }) {
     </div>
   );
 }
+/* -------------------------------------------------------------------------- */
+/* Cortesias, comissionados, edição de evento e gestão de acessos              */
+/* -------------------------------------------------------------------------- */
+
+const COURTESY_COLUMNS = ["Convidado", "E-mail", "CPF", "Evento", "Status", "Ações"];
+
+/** Tabela de cortesias emitidas: mesmo cabeçalho/colunas/altura de linha da CourtesyList (sem piscar nem pular). */
+export function CourtesyListSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite" className="overflow-x-auto">
+      <span className="sr-only">Carregando cortesias…</span>
+      <table aria-hidden="true" className="w-full border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-border text-muted-foreground">
+            {COURTESY_COLUMNS.map((column) => (
+              <th key={column} className={`px-4 py-3 font-medium ${column === "Ações" ? "text-right" : ""}`}>
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {Array.from({ length: rows }, (_, row) => (
+            <tr key={row}>
+              <td className="px-4 py-3"><Skeleton className="h-5 w-28" /></td>
+              <td className="px-4 py-3"><Skeleton className="h-5 w-40" /></td>
+              <td className="px-4 py-3"><Skeleton className="h-5 w-28" /></td>
+              <td className="px-4 py-3"><Skeleton className="h-5 w-32" /></td>
+              <td className="px-4 py-3"><Skeleton className="h-5 w-16 rounded-full" /></td>
+              <td className="px-4 py-3">
+                <div className="flex justify-end gap-1">
+                  <Skeleton className="h-10 w-10 rounded-md" />
+                  <Skeleton className="h-10 w-10 rounded-md" />
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Lista de comissionados cadastrados (nome + ?ref= + Copiar Link + excluir). */
+export function AffiliatesListSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Carregando comissionados…</span>
+      <ul aria-hidden="true" className="divide-y divide-border">
+        {Array.from({ length: rows }, (_, i) => (
+          <li key={i} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="min-w-0 space-y-2">
+              <Skeleton className="h-5 w-44" />
+              <Skeleton className="h-3 w-56" />
+            </div>
+            <div className="flex items-center gap-1">
+              <Skeleton className="h-9 w-32 rounded-md" />
+              <Skeleton className="h-10 w-10 rounded-md" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+const AFFILIATE_COLUMNS = ["Atlética / Comissionado", "Código (?ref=)", "Pedidos Confirmados", "Ingressos Vendidos", "Faturamento Gerado (R$)", "Comissão Estimada (R$)"];
+
+/** Relatório de comissionados: 4 cartões de resumo + tabela (mesmo layout do relatório real). */
+export function AffiliateReportSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite" className="space-y-4">
+      <span className="sr-only">Carregando relatório…</span>
+      <div aria-hidden="true" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="rounded-xl bg-secondary p-4">
+            <Skeleton className="h-3 w-24 bg-background/60" />
+            <Skeleton className="mt-2 h-7 w-20 bg-background/60" />
+          </div>
+        ))}
+      </div>
+      <div aria-hidden="true" className="overflow-x-auto">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-border text-muted-foreground">
+              {AFFILIATE_COLUMNS.map((column, i) => (
+                <th key={column} className={`px-4 py-3 font-medium ${i >= 2 ? "text-right" : ""}`}>{column}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {Array.from({ length: rows }, (_, row) => (
+              <tr key={row}>
+                <td className="px-4 py-3"><Skeleton className="h-5 w-36" /></td>
+                <td className="px-4 py-3"><Skeleton className="h-4 w-32" /></td>
+                {[0, 1, 2, 3].map((c) => (
+                  <td key={c} className="px-4 py-3">
+                    <Skeleton className="ml-auto h-5 w-16" />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Conteúdo do modal "Editar Evento" enquanto o evento e os lotes carregam. */
+export function EditEventFormSkeleton() {
+  const field = (labelWidth: string, height = "h-10") => (
+    <div className="space-y-2">
+      <Skeleton className={`h-4 ${labelWidth}`} />
+      <Skeleton className={`${height} w-full`} />
+    </div>
+  );
+  return (
+    <div role="status" aria-busy="true" aria-live="polite" className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+      <span className="sr-only">Carregando evento…</span>
+      <div aria-hidden="true" className="space-y-6">
+        <Skeleton className="h-[60px] w-full rounded-xl" />
+        {field("w-32")}
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-44" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-3 w-64" />
+        </div>
+        {field("w-20")}
+        <div className="grid grid-cols-2 gap-3">
+          {field("w-12")}
+          {field("w-16")}
+        </div>
+        {field("w-24")}
+        {field("w-24", "h-24")}
+        <div className="space-y-3">
+          <Skeleton className="h-5 w-40" />
+          {[0, 1].map((i) => (
+            <Skeleton key={i} className="h-32 w-full rounded-xl" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Lista de usuários da Gestão de Acessos (e-mail + vínculo, cargos e editar). */
+export function AdminUsersListSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite" className="rounded-xl border border-border divide-y divide-border bg-card">
+      <span className="sr-only">Carregando usuários…</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} aria-hidden="true" className="flex items-center gap-3 p-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-5 w-56 max-w-full" />
+            <Skeleton className="h-3 w-40" />
+          </div>
+          <Skeleton className="h-5 w-16 rounded-full" />
+          <Skeleton className="h-10 w-10 rounded-md" />
+        </div>
+      ))}
+    </div>
+  );
+}

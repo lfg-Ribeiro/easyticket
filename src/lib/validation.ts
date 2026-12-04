@@ -281,7 +281,7 @@ export function validateBatch(
 /* Evento                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export type EventField = "title" | "category" | "date" | "time" | "location";
+export type EventField = "title" | "category" | "date" | "time" | "location" | "slug";
 
 export interface EventBasics {
   title: string;
@@ -289,6 +289,22 @@ export interface EventBasics {
   date: string;
   time: string;
   location: string;
+  /** Link personalizado (opcional; vazio = gerado a partir do nome). */
+  slug?: string;
+}
+
+export function validateEventSlug(value: string): string | undefined {
+  const slug = value.trim();
+  if (!slug) return undefined;
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(slug)) {
+    return "Use apenas letras minúsculas, números, _ e - (comece com letra ou número)";
+  }
+  if (slug.length < 3) return "O link deve ter pelo menos 3 caracteres";
+  if (slug.length > 80) return "Link muito longo (máx. 80 caracteres)";
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) {
+    return "Escolha um link que não pareça um código (ID)";
+  }
+  return undefined;
 }
 
 export const eventValidators: Record<EventField, (values: EventBasics) => string | undefined> = {
@@ -301,6 +317,7 @@ export const eventValidators: Record<EventField, (values: EventBasics) => string
   date: (v) => (v.date ? undefined : "Informe a data do evento"),
   time: (v) => (v.time ? undefined : "Informe o horário de início"),
   location: (v) => validateRequired(v.location, "Informe o local do evento"),
+  slug: (v) => validateEventSlug(v.slug ?? ""),
 };
 
 export function validateEventBasics(values: EventBasics): FieldErrors<EventField> {
@@ -310,6 +327,7 @@ export function validateEventBasics(values: EventBasics): FieldErrors<EventField
     date: eventValidators.date(values),
     time: eventValidators.time(values),
     location: eventValidators.location(values),
+    slug: eventValidators.slug(values),
   });
 }
 

@@ -1,5 +1,7 @@
 export interface Event {
   id: string;
+  /** Link personalizado (/event/<slug>); eventos antigos podem não ter. */
+  slug?: string | null;
   title: string;
   description: string;
   date: string;

@@ -58,6 +58,8 @@ export interface EventMetaInput {
   id?: string;
   loading: boolean;
   event: {
+    id?: string;
+    slug?: string | null;
     title: string;
     date: string;
     venue: string;
@@ -86,6 +88,6 @@ export function buildEventMeta({ id, loading, event }: EventMetaInput): PageMeta
       `${price} Compra rápida e segura no ${SITE_NAME}.`,
     image: hasCover ? event.image : absoluteUrl(DEFAULT_OG_IMAGE_PATH),
     // caminho limpo do evento: nunca carrega ?ref= nem outros parâmetros
-    url: id ? `/event/${id}` : undefined,
+    url: event.slug ? `/event/${event.slug}` : event.id ? `/event/${event.id}` : id ? `/event/${id}` : undefined,
   };
 }

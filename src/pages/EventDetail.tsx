@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
@@ -20,23 +20,36 @@ import { toast } from "@/hooks/use-toast";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { initMetaPixel, trackMetaEvent } from "@/lib/metaPixel";
 import { usePageMeta } from "@/hooks/usePageMeta";
-import { EVENT_FALLBACK_COVER, buildEventMeta } from "@/lib/seo";
+import { EVENT_FALLBACK_COVER, buildEventMeta, getSiteOrigin } from "@/lib/seo";
+import { getEventPath, isUuid } from "@/lib/eventUrl";
 
 export default function EventDetail() {
-  const { id } = useParams();
-  const { search } = useLocation();
+  const params = useParams();
+  // /event/pul_pari_ursanos (slug) ou /event/<uuid> (links antigos)
+  const id = params.slugOrId ?? params.id;
+  const { search, hash } = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [event, setEvent] = useState<Event | null>(null);
   const [loading, setLoading] = useState(true);
+  const eventRef = useRef<Event | null>(null);
+  eventRef.current = event;
 
   // Título, descrição e imagem de compartilhamento do evento assim que ele carrega
   usePageMeta(buildEventMeta({ id, loading, event }));
 
   // Guarda ?ref= (ou ?utm_source=) por 7 dias, para sobreviver a um login/cadastro em /auth
+  // (a chave é sempre o id real do evento, que é o que o checkout usa para ler a indicação)
   useEffect(() => {
-    if (id) captureReferralFromUrl(search, id);
-  }, [id, search]);
+    if (event?.id) captureReferralFromUrl(search, event.id);
+  }, [event?.id, search]);
+
+  // Aberto pelo UUID (ou com maiúsculas): troca a URL pelo link limpo, mantendo ?ref= e #âncora.
+  // Assim a barra de endereço, o canonical, o compartilhar e os links de afiliado usam o slug.
+  useEffect(() => {
+    if (!event?.slug || !id || id === event.slug) return;
+    navigate(`/event/${event.slug}${search}${hash}`, { replace: true });
+  }, [event?.slug, id, search, hash, navigate]);
 
   useEffect(() => {
     // Run cleanup of expired pending orders on page load
@@ -50,20 +63,29 @@ export default function EventDetail() {
   useEffect(() => {
     const fetchEvent = async () => {
       if (!id) return;
+      // já carregado (ex.: depois da troca UUID -> slug): não refaz a busca nem mostra o esqueleto
+      const current = eventRef.current;
+      if (current && (current.id === id || current.slug === id)) return;
       setLoading(true);
 
-      const { data } = await supabase
-        .from("events")
-        .select(
-          `
-          id, title, description, event_date, event_time,
+      const lookup = (column: "id" | "slug", value: string) =>
+        supabase
+          .from("events")
+          .select(
+            `
+          id, slug, title, description, event_date, event_time,
           location, venue, cover_image_url, category, fee_absorbed, show_remaining_tickets, meta_pixel_id,
           ticket_batches (id, name, price, available_quantity, status, is_active, sort_order)
         `,
-        )
-        .eq("id", id)
-        .is("deleted_at", null)
-        .maybeSingle();
+          )
+          .is("deleted_at", null)
+          .eq(column, value)
+          .maybeSingle();
+
+      // UUID => por id (links antigos). Senão, por slug (sem diferenciar maiúsculas) e,
+      // se não achar, tenta como id (ids que não são UUID: legado/ambientes de teste).
+      let { data } = isUuid(id) ? await lookup("id", id) : await lookup("slug", id.toLowerCase());
+      if (!data && !isUuid(id)) ({ data } = await lookup("id", id));
 
       if (data) {
         const batches = (data as any).ticket_batches || [];
@@ -83,6 +105,7 @@ export default function EventDetail() {
 
         setEvent({
           id: data.id,
+          slug: data.slug ?? null,
           title: data.title,
           description: data.description || "",
           date: data.event_date,
@@ -181,7 +204,8 @@ export default function EventDetail() {
           aria-label="Compartilhar evento"
           onClick={async () => {
             try {
-              await navigator.clipboard.writeText(window.location.href);
+              // link limpo do evento (slug), sem ?ref= nem outros parâmetros
+              await navigator.clipboard.writeText(`${getSiteOrigin()}${getEventPath(event)}`);
               toast({ title: "Link do evento copiado!" });
             } catch {
               toast({ title: "Não foi possível copiar o link", variant: "destructive" });

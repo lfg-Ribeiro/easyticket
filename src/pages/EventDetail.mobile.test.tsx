@@ -101,7 +101,7 @@ describe("EventDetail — barra fixa de compra (mobile)", () => {
     screen.getAllByText(/Arena Iguaçu, Foz do Iguaçu/).forEach((el) => expect(el).toHaveClass("break-words", "min-w-0"));
   });
 
-  it("botões Voltar e Compartilhar têm 44px no celular, nome acessível e o compartilhar copia o link", async () => {
+  it("botões Voltar e Compartilhar têm 44px no celular, nome acessível e o compartilhar copia o link limpo", async () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
     renderPage();
     const back = await screen.findByRole("button", { name: "Voltar" });
@@ -109,7 +109,8 @@ describe("EventDetail — barra fixa de compra (mobile)", () => {
     [back, share].forEach((button) => expect(button).toHaveClass("w-11", "h-11", "md:w-10", "md:h-10"));
 
     fireEvent.click(share);
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(window.location.href));
+    // o link compartilhado é o caminho limpo do evento (slug ou id), sem ?ref= nem outros parâmetros
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/event/e1`));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Link do evento copiado!" }));
   });
 });
