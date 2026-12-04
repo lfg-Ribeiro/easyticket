@@ -121,12 +121,10 @@ export function formatEventDate(date: string | null | undefined): string {
 export const formatBRL = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
-/** Menor preço entre os lotes ativos com estoque; sem lote ativo, entre os que têm estoque. */
+/** Menor preço entre os lotes com estoque disponível. */
 export function startingPrice(batches: OgBatch[] | null | undefined): number | null {
   const usable = (batches ?? []).filter((b) => (b.available_quantity ?? 0) > 0 && b.price !== null);
-  const active = usable.filter((b) => b.is_active || b.status === "active");
-  const pool = active.length > 0 ? active : usable;
-  const prices = pool.map((b) => Number(b.price)).filter((n) => Number.isFinite(n) && n >= 0);
+  const prices = usable.map((b) => Number(b.price)).filter((n) => Number.isFinite(n) && n >= 0);
   return prices.length > 0 ? Math.min(...prices) : null;
 }
 
@@ -227,7 +225,7 @@ export function readEnv(): OgEnv {
 }
 
 const SELECT =
-  "id,slug,title,description,event_date,venue,location,cover_image_url,ticket_batches(price,is_active,status,available_quantity)";
+  "id,slug,title,description,event_date,venue,location,cover_image_url,ticket_batches(price,available_quantity)";
 
 /** Busca o evento (publicado e não excluído, pelo RLS + deleted_at) por UUID ou slug. Nunca lança. */
 export async function fetchEventForOg(
@@ -236,7 +234,10 @@ export async function fetchEventForOg(
   fetchImpl: typeof fetch = fetch,
   timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<OgEvent | null> {
-  if (!env.url || !env.key) return null;
+  if (!env.url || !env.key) {
+    console.error("[event-og] Missing Supabase env vars:", { hasUrl: !!env.url, hasKey: !!env.key });
+    return null;
+  }
 
   const column = UUID_RE.test(param) ? "id" : "slug";
   const endpoint =
@@ -250,10 +251,15 @@ export async function fetchEventForOg(
       headers: { apikey: env.key, Authorization: `Bearer ${env.key}`, Accept: "application/json" },
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      console.error("[event-og] Supabase query failed:", response.status, errText);
+      return null;
+    }
     const rows = (await response.json()) as OgEvent[];
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
-  } catch {
+  } catch (err) {
+    console.error("[event-og] Fetch error:", err);
     return null;
   } finally {
     clearTimeout(timer);
