@@ -235,8 +235,6 @@ export type Database = {
         }
         Relationships: [
           {
-<<<<<<< ours
-=======
             foreignKeyName: "order_items_combo_id_fkey"
             columns: ["combo_id"]
             isOneToOne: false
@@ -272,7 +270,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
->>>>>>> theirs
             foreignKeyName: "order_items_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
