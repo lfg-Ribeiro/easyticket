@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { ParticipantsTableSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { excludeCourtesies } from "@/lib/courtesy";
 import { sectorBadgeLabel } from "@/lib/sectors";
+import { comboLabel } from "@/lib/combos";
 
 interface Participant {
   id: string;
@@ -69,9 +70,12 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
             email: t.holder_email || "N/A",
             event_title: evId ? eventMap.get(evId) || "Evento" : "Evento",
             event_id: evId || "",
-            ticket_type: batchId
-              ? batchMap.get(batchId) || "Ingresso"
-              : "Ingresso",
+            // Combo: "Combo Esquenta + Festa" (+ setor/lote no evento parceiro)
+            ticket_type: t.combo_title
+              ? `${comboLabel(t.combo_title)}${batchId && batchMap.get(batchId) ? ` · ${batchMap.get(batchId)}` : ""}`
+              : batchId
+                ? batchMap.get(batchId) || "Ingresso"
+                : "Ingresso",
             status: t.status === "used" ? "Utilizado" : "Confirmado",
             date: new Date(t.created_at).toLocaleDateString("pt-BR"),
           };

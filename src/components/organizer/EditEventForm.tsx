@@ -8,6 +8,15 @@ import { FieldError } from "@/components/ui/field-error";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
 import { cn } from "@/lib/utils";
 import { SectorField } from "@/components/organizer/SectorField";
+import { ComboManager } from "@/components/organizer/ComboManager";
+import {
+  comboDraftToRow,
+  comboRowToDraft,
+  validateComboDrafts,
+  type ComboDraft,
+  type ComboErrors,
+  type ComboRow,
+} from "@/lib/comboDrafts";
 import {
   DEFAULT_SECTOR,
   groupRowsBySector,
@@ -144,6 +153,10 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [removedBatchIds, setRemovedBatchIds] = useState<string[]>([]);
+  // Combos promocionais (Etapa 7.2)
+  const [combos, setCombos] = useState<ComboDraft[]>([]);
+  const [comboErrors, setComboErrors] = useState<Record<string, ComboErrors>>({});
+  const [removedComboIds, setRemovedComboIds] = useState<string[]>([]);
   const { isAdmin, isMasterAdmin } = useAuth();
   const canEditTracking = isAdmin || isMasterAdmin;
   const [metaTracking, setMetaTracking] = useState<MetaTrackingValue>({ pixelId: "", capiToken: "" });
@@ -182,6 +195,26 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
     setCoverFile(null);
     setCoverPreview(null);
     setRemovedBatchIds([]);
+    setCombos([]);
+    setComboErrors({});
+    setRemovedComboIds([]);
+
+    // Combos: consulta à parte e tolerante a erro (tabela nova da Etapa 7.2)
+    supabase
+      .from("ticket_combos")
+      .select(
+        "id, title, description, price, total_quantity, available_quantity, primary_sector_name, auto_generate_partner_ticket, partner_event_id, partner_batch_id, partner_instructions, is_active",
+      )
+      .eq("event_id", eventId)
+      .order("created_at", { ascending: true })
+      .then(
+        ({ data, error }) => {
+          if (error || !Array.isArray(data)) return;
+          const rows = (data as unknown as ComboRow[]).filter((row) => typeof row?.title === "string");
+          setCombos(rows.map(comboRowToDraft));
+        },
+        () => {},
+      );
 
     if (canEditTracking) {
       setMetaLoading(true);
@@ -345,10 +378,16 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
         minimumQuantity: Math.max(1, soldOf(b)),
       })),
     );
+    const nextComboErrors = validateComboDrafts(combos);
     setErrors(basicsErrors);
     setBatchErrors(rowErrors);
     setBatchesError(general);
-    if (Object.keys(basicsErrors).length > 0 || Object.keys(rowErrors).length > 0) {
+    setComboErrors(nextComboErrors);
+    if (
+      Object.keys(basicsErrors).length > 0 ||
+      Object.keys(rowErrors).length > 0 ||
+      Object.keys(nextComboErrors).length > 0
+    ) {
       focusFirstInvalid(contentRef.current);
       return;
     }
@@ -454,6 +493,19 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
           });
           if (error) throw error;
         }
+      }
+
+      // Combos: apaga os removidos (só os sem vendas podem ser removidos), atualiza e cria
+      if (removedComboIds.length > 0) {
+        const { error } = await supabase.from("ticket_combos").delete().in("id", removedComboIds);
+        if (error) throw error;
+      }
+      for (const combo of combos) {
+        const row = comboDraftToRow(combo, eventId);
+        const { error } = combo.id
+          ? await supabase.from("ticket_combos").update(row).eq("id", combo.id)
+          : await supabase.from("ticket_combos").insert(row);
+        if (error) throw error;
       }
 
       toast({ title: "Evento atualizado com sucesso!" });
@@ -855,6 +907,19 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
                   </section>
                 ))}
               </div>
+
+              <ComboManager
+                combos={combos}
+                onChange={(next) => {
+                  const gone = combos.filter((c) => c.id && !next.some((n) => n.uid === c.uid)).map((c) => c.id!);
+                  if (gone.length) setRemovedComboIds((prev) => [...prev, ...gone]);
+                  setCombos(next);
+                }}
+                sectors={groupRowsBySector(batches, batchSector).map((g) => g.sector)}
+                currentEventId={eventId ?? undefined}
+                errors={comboErrors}
+                onErrorsChange={setComboErrors}
+              />
             </div>
           )}
 

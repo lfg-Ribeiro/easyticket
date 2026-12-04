@@ -104,8 +104,8 @@ describe("carrinho multi-setor", () => {
   it("2x Pista + 1x VIP: soma por setor, subtotal, taxa de 5% e total", () => {
     const cart = computeCart(offers, { Pista: 2, VIP: 1 });
     expect(cart.lines).toEqual([
-      { sector: "Pista", batchId: "p2", batchName: "Lote 2", unitPrice: 70, quantity: 2, lineTotal: 140 },
-      { sector: "VIP", batchId: "v1", batchName: "Lote 1", unitPrice: 150, quantity: 1, lineTotal: 150 },
+      { kind: "batch", sector: "Pista", batchId: "p2", batchName: "Lote 2", unitPrice: 70, quantity: 2, lineTotal: 140 },
+      { kind: "batch", sector: "VIP", batchId: "v1", batchName: "Lote 1", unitPrice: 150, quantity: 1, lineTotal: 150 },
     ]);
     expect(cart.quantity).toBe(3);
     expect(cart.subtotal).toBe(290);

@@ -24,7 +24,7 @@ vi.mock("@/integrations/supabase/client", () => ({
         eq: () =>
           table === "events"
             ? { maybeSingle: async () => ({ data: eventRow, error: null }) }
-            : { order: async () => ({ data: state.batchRows, error: null }) },
+            : { order: async () => ({ data: table === "ticket_combos" ? [] : state.batchRows, error: null }) },
       }),
       update: (values: Record<string, unknown>) => ({
         eq: async (_col: string, id: unknown) => {

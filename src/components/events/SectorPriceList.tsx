@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/purchase";
 import type { SectorOffer } from "@/lib/sectors";
@@ -10,10 +11,11 @@ interface SectorPriceListProps {
 
 /** Vitrine dos setores na página do evento: lote atual, preço e "Esgotado" de cada setor. */
 export function SectorPriceList({ sectors, showRemaining, className }: SectorPriceListProps) {
+  const titleId = useId();
   if (sectors.length === 0) return null;
   return (
-    <section className={cn("space-y-2", className)} aria-labelledby="sector-price-list-title">
-      <h2 id="sector-price-list-title" className="text-base font-semibold text-foreground">
+    <section className={cn("space-y-2", className)} aria-labelledby={titleId}>
+      <h2 id={titleId} className="text-base font-semibold text-foreground">
         Setores
       </h2>
       <ul className="grid gap-2 sm:grid-cols-2">

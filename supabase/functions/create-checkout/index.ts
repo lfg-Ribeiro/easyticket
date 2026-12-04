@@ -10,7 +10,8 @@ const MAX_TICKETS_PER_ORDER = 10;
 const MAX_LINES = 20;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type CartItem = { batch_id: string; quantity: number };
+/** Item do carrinho: um lote/setor avulso OU um combo promocional (Etapa 7.2). */
+type CartItem = { batch_id: string; quantity: number } | { combo_id: string; quantity: number };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -20,7 +21,8 @@ function json(body: unknown, status = 200) {
 }
 
 /**
- * Lê o carrinho. Formato novo: items = [{ batch_id, quantity }] (vários setores).
+ * Lê o carrinho. Formato novo: items = [{ batch_id, quantity } | { combo_id, quantity }]
+ * (vários setores e combos no mesmo pedido).
  * Formato antigo (front ainda não atualizado): batch_id + quantity => 1 item.
  * Preço NUNCA vem do front: quem calcula subtotal/taxa/total é a RPC reserve_order_items.
  */
@@ -31,13 +33,16 @@ function parseItems(body: CheckoutBody): { items: CartItem[] | null; legacyQuant
     if (!Array.isArray(body.items) || body.items.length === 0) return { items: null, legacyQuantity: null, error: "Selecione pelo menos um ingresso." };
     if (body.items.length > MAX_LINES) return { items: null, legacyQuantity: null, error: "Itens demais no pedido." };
     const items: CartItem[] = [];
-    for (const raw of body.items as { batch_id?: unknown; quantity?: unknown }[]) {
-      const batchId = typeof raw?.batch_id === "string" ? raw.batch_id : "";
+    for (const raw of body.items as { batch_id?: unknown; combo_id?: unknown; quantity?: unknown }[]) {
+      const batchId = typeof raw?.batch_id === "string" ? raw.batch_id : null;
+      const comboId = typeof raw?.combo_id === "string" ? raw.combo_id : null;
       const qty = Number(raw?.quantity);
-      if (!UUID_RE.test(batchId) || !Number.isInteger(qty) || qty < 1 || qty > MAX_TICKETS_PER_ORDER) {
+      const id = batchId ?? comboId ?? "";
+      // Exatamente um dos dois (lote OU combo), uuid válido e quantidade inteira
+      if ((batchId === null) === (comboId === null) || !UUID_RE.test(id) || !Number.isInteger(qty) || qty < 1 || qty > MAX_TICKETS_PER_ORDER) {
         return { items: null, legacyQuantity: null, error: "Itens do pedido inválidos." };
       }
-      items.push({ batch_id: batchId, quantity: qty });
+      items.push(comboId ? { combo_id: comboId, quantity: qty } : { batch_id: batchId!, quantity: qty });
     }
     return { items, legacyQuantity: null };
   }
@@ -205,8 +210,9 @@ serve(async (req) => {
       return json({ error: "Failed to create order" }, 500);
     }
 
-    // 2) Reserva atômica de todos os setores (tudo ou nada): trava os lotes, confere
-    //    lote à venda e estoque, baixa o estoque, grava order_items e 1 ingresso por unidade.
+    // 2) Reserva atômica de todos os setores e combos (tudo ou nada): trava combos e lotes
+    //    (inclusive o lote do evento parceiro de combos automáticos), confere estoque, baixa,
+    //    grava order_items e os ingressos (combo automático = 2 ingressos por unidade).
     const { data: reservation, error: reserveError } = await supabaseAdmin.rpc("reserve_order_items", {
       p_order_id: order.id,
       p_items: items,

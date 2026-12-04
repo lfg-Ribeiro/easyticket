@@ -128,8 +128,10 @@ serve(async (req) => {
       const { data: prof } = await supabaseAdmin
         .from("profiles").select("auth_id").ilike("email", order.buyer_email).maybeSingle();
 
-      // Pedidos novos (multi-setor): re-emite item por item (setor/lote/quantidade gravados
-      // em order_items) e baixa o estoque de cada lote, de forma atômica no banco.
+      // Pedidos novos (setores/combos): re-emite item por item a partir de order_items (lote,
+      // setor, combo e lote parceiro gravados na compra) e baixa de novo o estoque de cada lote,
+      // combo e lote do evento parceiro, de forma atômica no banco. Combo com ingresso automático
+      // gera 2 ingressos por unidade (Evento 1 + evento parceiro); combo externo, 1 com instruções.
       const { data: reissue, error: reissueErr } = await supabaseAdmin
         .rpc("reissue_order_tickets", { p_order_id: order.id, p_user_id: prof?.auth_id ?? null });
 
@@ -176,12 +178,31 @@ serve(async (req) => {
         .eq("id", order.event_id)
         .single();
 
-      // Resumo por setor (ex.: "2x Pista · 1x VIP"); some quando é tudo do setor "Geral"
+      // Resumo por setor/combo (ex.: "2x Pista · 1x Combo Esquenta + Festa"); some quando é tudo
+      // do setor "Geral"
       const { data: items } = await supabaseAdmin
-        .from("order_items").select("sector_name, quantity").eq("order_id", order.id);
+        .from("order_items")
+        .select("item_type, sector_name, quantity, combo_title, auto_partner_ticket, partner_instructions")
+        .eq("order_id", order.id);
       const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
       const sectorTotals = new Map<string, number>();
-      for (const it of items || []) sectorTotals.set(it.sector_name, (sectorTotals.get(it.sector_name) || 0) + it.quantity);
+      for (const it of items || []) {
+        const title = String(it.combo_title ?? "").trim();
+        const key = it.item_type === "combo" ? (/^combo\b/i.test(title) ? title : `Combo ${title}`) : it.sector_name;
+        sectorTotals.set(key, (sectorTotals.get(key) || 0) + it.quantity);
+      }
+      // Combos: avisa do ingresso do evento parceiro ou mostra as instruções de uso
+      const comboNotesHtml = (items || [])
+        .filter((it) => it.item_type === "combo")
+        .map((it) => {
+          const note = it.auto_partner_ticket
+            ? "Inclui um ingresso para o evento parceiro — ele já está em Meus Ingressos."
+            : it.partner_instructions || "";
+          return note
+            ? `<tr><td colspan="2" style="padding: 8px 12px; background: #fef3c7; border-radius: 8px; color: #92400e; font-size: 13px;"><strong>${escapeHtml(it.combo_title || "Combo")}:</strong> ${escapeHtml(note)}</td></tr>`
+            : "";
+        })
+        .join("");
       const showSectors = sectorTotals.size > 1 || (sectorTotals.size === 1 && !sectorTotals.has("Geral"));
       const ticketsLabel = showSectors
         ? [...sectorTotals].map(([name, qty]) => `${qty}x ${escapeHtml(name)}`).join(" · ")
@@ -203,6 +224,7 @@ serve(async (req) => {
                 <tr><td style="padding: 8px 0; color: #64748b;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.event_date || ""} às ${eventData?.event_time || ""}</td></tr>
                 <tr><td style="padding: 8px 0; color: #64748b;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.venue || ""}</td></tr>
                 <tr><td style="padding: 8px 0; color: #64748b;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${ticketsLabel}</td></tr>
+                ${comboNotesHtml}
               </table>
             </div>
             <p style="color: #64748b; font-size: 14px; text-align: center;">Acesse o app para ver seu QR Code.</p>

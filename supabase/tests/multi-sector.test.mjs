@@ -53,9 +53,11 @@ for (let i = 1; i <= 3; i++) {
     [legacyOrder, legacyEvent, legacyB1, `TICKET-LEGACY-${i}`]);
 }
 
-const applied = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f === MIGRATION });
+// Aplica a migration e as posteriores (ex.: combos da Etapa 7.2, que reescreve as mesmas RPCs):
+// os testes abaixo valem para a versão ATUAL das funções.
+const applied = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= MIGRATION });
 ok("migration aplica sem erro", applied.length === 0, JSON.stringify(applied));
-const again = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f === MIGRATION });
+const again = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= MIGRATION });
 ok("migration é idempotente (rodar de novo não dá erro)", again.length === 0, JSON.stringify(again));
 
 ok("lotes antigos ficam no setor 'Geral'", await num("select count(*) n from public.ticket_batches where event_id=$1 and sector_name='Geral'", [legacyEvent]) === 2);

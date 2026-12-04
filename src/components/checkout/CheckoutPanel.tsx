@@ -130,12 +130,14 @@ export function CheckoutPanel({ event }: CheckoutPanelProps) {
       value: total,
       currency: "BRL",
     });
-    // Formato novo: items = [{ batch_id, quantity }]. Com um único lote também vai o formato
-    // antigo (batch_id + quantity), que a versão anterior do create-checkout entende. Com vários
-    // setores o formato antigo NÃO vai: uma versão antiga da função recusa (400) em vez de cobrar errado.
+    // Formato novo: items = [{ batch_id, quantity } | { combo_id, quantity }]. Com um único lote
+    // avulso também vai o formato antigo (batch_id + quantity), que a versão anterior do
+    // create-checkout entende. Com vários setores ou combos o formato antigo NÃO vai: uma versão
+    // antiga da função recusa (400) em vez de cobrar errado.
+    const onlyItem = items.length === 1 ? items[0] : undefined;
     const legacy =
-      items.length === 1
-        ? { batch_id: items[0].batch_id, quantity: items[0].quantity }
+      onlyItem && "batch_id" in onlyItem
+        ? { batch_id: onlyItem.batch_id, quantity: onlyItem.quantity }
         : serverPicksBatch
           ? { quantity }
           : {};

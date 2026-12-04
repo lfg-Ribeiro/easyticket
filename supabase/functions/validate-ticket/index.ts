@@ -144,6 +144,9 @@ serve(async (req) => {
             holder_email: ticket.holder_email,
             event_title: ticket.events?.title,
             sector_name: (ticket as { sector_name?: string | null }).sector_name ?? "Geral",
+            // Selo "COMBO" no scanner (Etapa 7.2)
+            combo_title: (ticket as { combo_title?: string | null }).combo_title ?? null,
+            partner_instructions: (ticket as { partner_instructions?: string | null }).partner_instructions ?? null,
           },
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -180,6 +183,9 @@ serve(async (req) => {
           event_title: ticket.events?.title,
           is_complimentary: isComplimentary,
           sector_name: (ticket as { sector_name?: string | null }).sector_name ?? "Geral",
+          // Selo "COMBO" no scanner (Etapa 7.2)
+          combo_title: (ticket as { combo_title?: string | null }).combo_title ?? null,
+          partner_instructions: (ticket as { partner_instructions?: string | null }).partner_instructions ?? null,
         },
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },

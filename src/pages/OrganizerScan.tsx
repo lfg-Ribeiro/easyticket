@@ -9,6 +9,7 @@ import { useScannerAudio } from "@/hooks/useScannerAudio";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
 import { sectorBadgeLabel } from "@/lib/sectors";
+import { ComboBadge } from "@/components/tickets/ComboBadge";
 
 type ScanResult = {
   status: "valid" | "used" | "invalid";
@@ -19,6 +20,8 @@ type ScanResult = {
     holder_email: string;
     event_title: string;
     sector_name?: string;
+    combo_title?: string | null;
+    partner_instructions?: string | null;
   };
 } | null;
 
@@ -260,6 +263,12 @@ export default function OrganizerScan() {
                   {sectorBadgeLabel(result.ticket?.sector_name)}
                 </p>
               )}
+              {result.ticket?.combo_title && (
+                <p data-testid="scan-combo" className="flex flex-wrap items-center justify-center gap-2 text-base font-semibold text-foreground">
+                  <ComboBadge className="text-xs" />
+                  <span className="break-words">{result.ticket.combo_title}</span>
+                </p>
+              )}
             </div>
 
             {/* Ticket Info */}
@@ -279,6 +288,12 @@ export default function OrganizerScan() {
                     <span className="text-muted-foreground">Setor</span>
                     <span className="font-medium">{result.ticket.sector_name || "Geral"}</span>
                   </div>
+                  {result.ticket.combo_title && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Combo</span>
+                      <span className="font-medium text-right">{result.ticket.combo_title}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Evento</span>
                     <span className="font-medium">{result.ticket.event_title}</span>

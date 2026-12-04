@@ -89,4 +89,26 @@ describe("Scanner de portaria — setor do ingresso", () => {
     expect(await screen.findByText("Ana")).toBeInTheDocument();
     expect(screen.queryByTestId("scan-sector")).not.toBeInTheDocument();
   });
+
+  it("ingresso de combo mostra o selo COMBO com o título", async () => {
+    invoke.mockResolvedValue({
+      data: { status: "valid", message: "Check-in Realizado!", description: "ok", ticket: { holder_name: "Ana", holder_email: "a@x.com", event_title: "Festa Principal", sector_name: "Pista", combo_title: "Combo Esquenta + Festa" } },
+      error: null,
+    });
+    await scan();
+    const combo = await screen.findByTestId("scan-combo");
+    expect(combo).toHaveTextContent("COMBO");
+    expect(combo).toHaveTextContent("Combo Esquenta + Festa");
+    expect(screen.getByTestId("scan-sector")).toHaveTextContent("Pista");
+  });
+
+  it("ingresso avulso não mostra selo de combo", async () => {
+    invoke.mockResolvedValue({
+      data: { status: "valid", message: "ok", description: "ok", ticket: { holder_name: "Ana", holder_email: "a@x.com", event_title: "F", sector_name: "VIP", combo_title: null } },
+      error: null,
+    });
+    await scan();
+    expect(await screen.findByTestId("scan-sector")).toBeInTheDocument();
+    expect(screen.queryByTestId("scan-combo")).not.toBeInTheDocument();
+  });
 });

@@ -10,6 +10,8 @@
  * define o valor cobrado de verdade (o front só mostra).
  */
 
+import { comboLabel, type ComboOffer } from "@/lib/combos";
+
 export const DEFAULT_SECTOR = "Geral";
 export const SECTOR_SUGGESTIONS = ["Pista", "VIP", "Camarote", "Backstage"] as const;
 export const SECTOR_NAME_MAX = 40;
@@ -128,13 +130,18 @@ export function serviceFeeCents(subtotalCents: number, feeAbsorbed = false): num
   return Math.max(Math.round(subtotalCents * SERVICE_FEE_RATE), SERVICE_FEE_MIN_CENTS);
 }
 
-/** Quantidade escolhida por setor (chave = nome do setor). */
+/** Quantidade escolhida por setor (chave = nome do setor) e por combo (chave = "combo:<id>"). */
 export type SectorQuantities = Record<string, number>;
 
 export interface CartLine {
+  /** "batch" = setor/lote avulso; "combo" = combo promocional. */
+  kind: "batch" | "combo";
+  /** Setor do ingresso no evento (no combo, o setor concedido pelo combo). */
   sector: string;
   batchId?: string;
   batchName?: string;
+  comboId?: string;
+  comboTitle?: string;
   unitPrice: number;
   quantity: number;
   lineTotal: number;
@@ -148,8 +155,13 @@ export interface CartSummary {
   total: number;
 }
 
-/** Soma o carrinho multi-setor (ex.: 2x Pista + 1x VIP) com a taxa de serviço do pedido. */
-export function computeCart(offers: SectorOffer[], quantities: SectorQuantities, feeAbsorbed = false): CartSummary {
+/** Soma o carrinho (ex.: 2x Pista + 1x VIP + 1x Combo) com a taxa de serviço do pedido. */
+export function computeCart(
+  offers: SectorOffer[],
+  quantities: SectorQuantities,
+  feeAbsorbed = false,
+  combos: ComboOffer[] = [],
+): CartSummary {
   const lines: CartLine[] = [];
   let subtotalCents = 0;
   let quantity = 0;
@@ -160,10 +172,27 @@ export function computeCart(offers: SectorOffer[], quantities: SectorQuantities,
     subtotalCents += lineCents;
     quantity += qty;
     lines.push({
+      kind: "batch",
       sector: offer.sector,
       batchId: offer.batchId,
       batchName: offer.batchName,
       unitPrice: offer.price,
+      quantity: qty,
+      lineTotal: fromCents(lineCents),
+    });
+  }
+  for (const combo of combos) {
+    const qty = Math.max(0, Math.floor(quantities[combo.key] ?? 0));
+    if (!qty || combo.soldOut) continue;
+    const lineCents = toCents(combo.price) * qty;
+    subtotalCents += lineCents;
+    quantity += qty;
+    lines.push({
+      kind: "combo",
+      sector: combo.primarySector,
+      comboId: combo.id,
+      comboTitle: combo.title,
+      unitPrice: combo.price,
       quantity: qty,
       lineTotal: fromCents(lineCents),
     });
@@ -178,14 +207,22 @@ export function computeCart(offers: SectorOffer[], quantities: SectorQuantities,
   };
 }
 
-/** Quanto ainda dá para adicionar num setor (estoque do lote e limite por pedido). */
+const othersTotal = (quantities: SectorQuantities, key: string) =>
+  Object.entries(quantities).reduce((sum, [k, qty]) => (k === key ? sum : sum + qty), 0);
+
+/** Quanto ainda dá para adicionar num setor (estoque do lote e limite por pedido, somando combos). */
 export function maxForSector(offer: SectorOffer, quantities: SectorQuantities, maxPerOrder = MAX_TICKETS_PER_ORDER): number {
   if (offer.soldOut) return 0;
-  const others = Object.entries(quantities).reduce((sum, [sector, qty]) => (sector === offer.sector ? sum : sum + qty), 0);
-  return Math.max(0, Math.min(offer.available, maxPerOrder - others));
+  return Math.max(0, Math.min(offer.available, maxPerOrder - othersTotal(quantities, offer.sector)));
 }
 
-/** Aplica +1/-1 respeitando estoque e limite por pedido. */
+/** Quanto ainda dá para adicionar de um combo (estoque do combo/parceiro e limite por pedido). */
+export function maxForCombo(combo: ComboOffer, quantities: SectorQuantities, maxPerOrder = MAX_TICKETS_PER_ORDER): number {
+  if (combo.soldOut) return 0;
+  return Math.max(0, Math.min(combo.available, maxPerOrder - othersTotal(quantities, combo.key)));
+}
+
+/** Aplica +1/-1 num setor respeitando estoque e limite por pedido. */
 export function changeSectorQuantity(
   offers: SectorOffer[],
   quantities: SectorQuantities,
@@ -200,22 +237,45 @@ export function changeSectorQuantity(
   return { ...quantities, [sector]: clamped };
 }
 
-/** Quantidades iniciais: com um único setor já começa com 1 (como antes); com vários, o comprador escolhe. */
-export function initialQuantities(offers: SectorOffer[]): SectorQuantities {
+/** Aplica +1/-1 num combo respeitando estoque e limite por pedido. */
+export function changeComboQuantity(
+  combos: ComboOffer[],
+  quantities: SectorQuantities,
+  key: string,
+  delta: number,
+  { maxPerOrder = MAX_TICKETS_PER_ORDER }: { maxPerOrder?: number } = {},
+): SectorQuantities {
+  const combo = combos.find((c) => c.key === key);
+  if (!combo) return quantities;
+  const next = (quantities[key] ?? 0) + delta;
+  return { ...quantities, [key]: Math.max(0, Math.min(maxForCombo(combo, quantities, maxPerOrder), next)) };
+}
+
+/**
+ * Quantidades iniciais: com um único setor (e sem combos) já começa com 1, como antes;
+ * com vários setores ou combos, o comprador escolhe.
+ */
+export function initialQuantities(offers: SectorOffer[], combos: ComboOffer[] = []): SectorQuantities {
   const available = offers.filter((o) => !o.soldOut);
-  if (offers.length === 1 && available.length === 1) return { [available[0].sector]: 1 };
-  return Object.fromEntries(offers.map((o) => [o.sector, 0]));
+  if (combos.length === 0 && offers.length === 1 && available.length === 1) return { [available[0].sector]: 1 };
+  return Object.fromEntries([...offers.map((o) => [o.sector, 0]), ...combos.map((c) => [c.key, 0])]);
 }
 
-/** Corpo do create-checkout: só lote e quantidade (o preço é sempre calculado no servidor). */
-export function toCheckoutItems(cart: CartSummary): { batch_id: string; quantity: number }[] {
-  return cart.lines.filter((l) => l.batchId).map((l) => ({ batch_id: l.batchId!, quantity: l.quantity }));
+export type CheckoutItem = { batch_id: string; quantity: number } | { combo_id: string; quantity: number };
+
+/** Corpo do create-checkout: só lote/combo e quantidade (o preço é sempre calculado no servidor). */
+export function toCheckoutItems(cart: CartSummary): CheckoutItem[] {
+  return cart.lines.flatMap((l): CheckoutItem[] => {
+    if (l.kind === "combo" && l.comboId) return [{ combo_id: l.comboId, quantity: l.quantity }];
+    if (l.kind === "batch" && l.batchId) return [{ batch_id: l.batchId, quantity: l.quantity }];
+    return [];
+  });
 }
 
-/** Resumo curto do carrinho (ex.: "2x Pista · 1x VIP"); vazio quando é só o setor padrão. */
+/** Resumo curto do carrinho (ex.: "2x Pista · 1x Combo Esquenta"); vazio quando é só o setor padrão. */
 export function describeCart(cart: CartSummary): string {
-  if (cart.lines.every((l) => isDefaultSector(l.sector))) return "";
-  return cart.lines.map((l) => `${l.quantity}x ${l.sector}`).join(" · ");
+  if (cart.lines.every((l) => l.kind === "batch" && isDefaultSector(l.sector))) return "";
+  return cart.lines.map((l) => (l.kind === "combo" ? `${l.quantity}x ${comboLabel(l.comboTitle)}` : `${l.quantity}x ${l.sector}`)).join(" · ");
 }
 
 /** Campos do evento usados para montar a vitrine (evita dependência circular com @/types/event). */

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockState } from "@/test/supabaseMock";
@@ -88,5 +88,42 @@ describe("EventDetail — setores simultâneos", () => {
     renderPage();
     const bar = await screen.findByRole("region", { name: "Comprar ingresso" });
     expect(within(bar).getByRole("button", { name: "Esgotado" })).toBeDisabled();
+  });
+
+  it("combos em destaque; 'a partir de' continua pelo lote mais barato à venda", async () => {
+    mock.state.db = {
+      events: [eventRow([batch({ id: "p1", price: 80, sector_name: "Pista", is_active: true })])],
+      ticket_combos: [
+        { id: "c1", event_id: "e1", title: "Combo Esquenta + Festa", description: "Dois rolês", price: 40, available_quantity: 5,
+          primary_sector_name: "Pista", auto_generate_partner_ticket: true, is_active: true,
+          partner_event: { id: "x", title: "Festa Principal", event_date: "2026-12-27" },
+          partner_batch: { name: "Lote 1", sector_name: "VIP", available_quantity: 9 } },
+        { id: "c2", event_id: "e1", title: "Combo Inativo", price: 1, available_quantity: 5, is_active: false },
+      ],
+    };
+    renderPage();
+    const combo = (await screen.findAllByTestId("combo-offer-c1"))[0];
+    expect(combo).toHaveTextContent("Combo Esquenta + Festa");
+    expect(combo).toHaveTextContent("Inclui: 1 ingresso Pista neste evento + 1 ingresso VIP para Festa Principal (27/12)");
+    expect(combo).toHaveTextContent(/R\$\s40,00/);
+    expect(screen.queryByTestId("combo-offer-c2")).not.toBeInTheDocument();
+    const bar = screen.getByRole("region", { name: "Comprar ingresso" });
+    expect(bar).toHaveTextContent(/R\$\s80,00/); // combo mais barato não muda o "a partir de"
+    expect(bar).toHaveTextContent("1 setor + 1 combo");
+  });
+
+  it("setores esgotados mas combo à venda: a compra continua aberta", async () => {
+    mock.state.db = {
+      events: [eventRow([batch({ id: "p1", available_quantity: 0, sector_name: "Pista" })])],
+      ticket_combos: [
+        { id: "c1", event_id: "e1", title: "Combo Bar", price: 70, available_quantity: 5, is_active: true,
+          auto_generate_partner_ticket: false, partner_instructions: "No bar" },
+      ],
+    };
+    renderPage();
+    const bar = await screen.findByRole("region", { name: "Comprar ingresso" });
+    await waitFor(() => expect(within(bar).getByRole("button", { name: "Comprar ingresso" })).toBeEnabled());
+    expect(bar).toHaveTextContent("1 combo");
+    expect(bar).toHaveTextContent(/R\$\s70,00/);
   });
 });

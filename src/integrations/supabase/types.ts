@@ -176,40 +176,87 @@ export type Database = {
       }
       order_items: {
         Row: {
+          auto_partner_ticket: boolean
           batch_id: string | null
           batch_name: string | null
+          combo_id: string | null
+          combo_title: string | null
           created_at: string
           event_id: string
           id: string
+          item_type: string
           order_id: string
+          partner_batch_id: string | null
+          partner_event_id: string | null
+          partner_instructions: string | null
+          partner_sector_name: string | null
           quantity: number
           sector_name: string
           unit_price: number
         }
         ComputedFields: never
         Insert: {
+          auto_partner_ticket?: boolean
           batch_id?: string | null
           batch_name?: string | null
+          combo_id?: string | null
+          combo_title?: string | null
           created_at?: string
           event_id: string
           id?: string
+          item_type?: string
           order_id: string
+          partner_batch_id?: string | null
+          partner_event_id?: string | null
+          partner_instructions?: string | null
+          partner_sector_name?: string | null
           quantity: number
           sector_name?: string
-          unit_price: number
+          unit_price?: number
         }
         Update: {
+          auto_partner_ticket?: boolean
           batch_id?: string | null
           batch_name?: string | null
+          combo_id?: string | null
+          combo_title?: string | null
           created_at?: string
           event_id?: string
           id?: string
+          item_type?: string
           order_id?: string
+          partner_batch_id?: string | null
+          partner_event_id?: string | null
+          partner_instructions?: string | null
+          partner_sector_name?: string | null
           quantity?: number
           sector_name?: string
           unit_price?: number
         }
         Relationships: [
+          {
+<<<<<<< ours
+=======
+            foreignKeyName: "order_items_combo_id_fkey"
+            columns: ["combo_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_combos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_partner_batch_id_fkey"
+            columns: ["partner_batch_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_items_partner_event_id_fkey"
+            columns: ["partner_event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "order_items_batch_id_fkey"
             columns: ["batch_id"]
@@ -225,6 +272,7 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+>>>>>>> theirs
             foreignKeyName: "order_items_order_id_fkey"
             columns: ["order_id"]
             isOneToOne: false
@@ -399,11 +447,87 @@ export type Database = {
           },
         ]
       }
+      ticket_combos: {
+        Row: {
+          auto_generate_partner_ticket: boolean
+          available_quantity: number
+          created_at: string
+          description: string | null
+          event_id: string
+          id: string
+          is_active: boolean
+          partner_batch_id: string | null
+          partner_event_id: string | null
+          partner_instructions: string | null
+          price: number
+          primary_sector_name: string
+          title: string
+          total_quantity: number
+        }
+        ComputedFields: never
+        Insert: {
+          auto_generate_partner_ticket?: boolean
+          available_quantity: number
+          created_at?: string
+          description?: string | null
+          event_id: string
+          id?: string
+          is_active?: boolean
+          partner_batch_id?: string | null
+          partner_event_id?: string | null
+          partner_instructions?: string | null
+          price: number
+          primary_sector_name?: string
+          title: string
+          total_quantity: number
+        }
+        Update: {
+          auto_generate_partner_ticket?: boolean
+          available_quantity?: number
+          created_at?: string
+          description?: string | null
+          event_id?: string
+          id?: string
+          is_active?: boolean
+          partner_batch_id?: string | null
+          partner_event_id?: string | null
+          partner_instructions?: string | null
+          price?: number
+          primary_sector_name?: string
+          title?: string
+          total_quantity?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ticket_combos_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_combos_partner_batch_id_fkey"
+            columns: ["partner_batch_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_batches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ticket_combos_partner_event_id_fkey"
+            columns: ["partner_event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tickets: {
         Row: {
           batch_id: string | null
           check_in_status: string
           checked_in_at: string | null
+          combo_id: string | null
+          combo_title: string | null
           courtesy_type: string | null
           created_at: string
           event_id: string
@@ -416,6 +540,7 @@ export type Database = {
           id: string
           is_complimentary: boolean
           order_id: string | null
+          partner_instructions: string | null
           qr_code: string
           sector_name: string
           user_id: string | null
@@ -425,6 +550,8 @@ export type Database = {
           batch_id?: string | null
           check_in_status?: string
           checked_in_at?: string | null
+          combo_id?: string | null
+          combo_title?: string | null
           courtesy_type?: string | null
           created_at?: string
           event_id: string
@@ -437,6 +564,7 @@ export type Database = {
           id?: string
           is_complimentary?: boolean
           order_id?: string | null
+          partner_instructions?: string | null
           qr_code: string
           sector_name?: string
           user_id?: string | null
@@ -445,6 +573,8 @@ export type Database = {
           batch_id?: string | null
           check_in_status?: string
           checked_in_at?: string | null
+          combo_id?: string | null
+          combo_title?: string | null
           courtesy_type?: string | null
           created_at?: string
           event_id?: string
@@ -457,11 +587,19 @@ export type Database = {
           id?: string
           is_complimentary?: boolean
           order_id?: string | null
+          partner_instructions?: string | null
           qr_code?: string
           sector_name?: string
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "tickets_combo_id_fkey"
+            columns: ["combo_id"]
+            isOneToOne: false
+            referencedRelation: "ticket_combos"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tickets_batch_id_fkey"
             columns: ["batch_id"]
@@ -513,10 +651,6 @@ export type Database = {
     }
     Functions: {
       activate_batch: { Args: { p_batch_id: string }; Returns: Json }
-      after_batch_stock_change: {
-        Args: { p_batch_id: string }
-        Returns: undefined
-      }
       attach_order_referral: {
         Args: { p_order_id: string; p_referred_by: string }
         Returns: boolean
@@ -530,39 +664,61 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
-      consume_batch_tickets: {
-        Args: { p_batch_id: string; p_quantity: number }
-        Returns: Json
-      }
       current_sector_batch_id: {
         Args: { p_event_id: string; p_sector_name: string }
         Returns: string
       }
-      generate_ticket_qr: { Args: { p_index?: number }; Returns: string }
-      generate_unique_event_slug: {
-        Args: { p_id?: string; p_title: string }
-        Returns: string
+      consume_batch_tickets: {
+        Args: { p_batch_id: string; p_quantity: number }
+        Returns: Json
       }
+      generate_ticket_qr: { Args: { p_index?: number }; Returns: string }
       get_affiliate_name: {
         Args: { p_event_id: string; p_ref_code: string }
         Returns: string
       }
-      get_sales_by_day: {
-        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
-        Returns: {
-          revenue: number
-          sale_date: string
-          tickets_sold: number
-        }[]
-      }
-      get_sales_by_hour: {
-        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
-        Returns: {
-          revenue: number
-          sale_hour: number
-          tickets_sold: number
-        }[]
-      }
+      get_sales_by_day:
+        | {
+            Args: { end_date: string; start_date: string }
+            Returns: {
+              revenue: number
+              sale_date: string
+              tickets_sold: number
+            }[]
+          }
+        | {
+            Args: {
+              end_date: string
+              p_event_ids?: string[]
+              start_date: string
+            }
+            Returns: {
+              revenue: number
+              sale_date: string
+              tickets_sold: number
+            }[]
+          }
+      get_sales_by_hour:
+        | {
+            Args: { end_date: string; start_date: string }
+            Returns: {
+              revenue: number
+              sale_hour: number
+              tickets_sold: number
+            }[]
+          }
+        | {
+            Args: {
+              end_date: string
+              p_event_ids?: string[]
+              start_date: string
+            }
+            Returns: {
+              revenue: number
+              sale_hour: number
+              tickets_sold: number
+            }[]
+          }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -583,7 +739,6 @@ export type Database = {
       }
       is_event_organizer: { Args: { _event_id: string }; Returns: boolean }
       is_event_producer: { Args: { _event_id: string }; Returns: boolean }
-      is_order_buyer: { Args: { p_order_id: string }; Returns: boolean }
       is_platform_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_platform_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_valid_cpf: { Args: { p_cpf: string }; Returns: boolean }
@@ -594,6 +749,17 @@ export type Database = {
           p_guest_email: string
           p_guest_name: string
           p_quantity?: number
+        }
+        Returns: Json
+      }
+      issue_order_item_tickets: {
+        Args: {
+          p_holder_cpf: string
+          p_holder_email: string
+          p_holder_name: string
+          p_item_id: string
+          p_start_index?: number
+          p_user_id: string
         }
         Returns: Json
       }
@@ -616,33 +782,14 @@ export type Database = {
           title: string
         }[]
       }
-      normalize_sector_name: { Args: { p_name: string }; Returns: string }
       platform_owner_emails: {
         Args: Record<PropertyKey, never>
         Returns: string[]
-      }
-      reissue_order_tickets: {
-        Args: { p_order_id: string; p_user_id?: string }
-        Returns: Json
-      }
-      release_order_items: { Args: { p_order_id: string }; Returns: number }
-      reserve_order_items: {
-        Args: {
-          p_holder_cpf?: string
-          p_holder_email: string
-          p_holder_name: string
-          p_items: Json
-          p_max_tickets?: number
-          p_order_id: string
-          p_user_id?: string
-        }
-        Returns: Json
       }
       resolve_courtesy_holder: {
         Args: { p_cpf: string; p_email: string }
         Returns: string
       }
-      slugify_event_title: { Args: { input: string }; Returns: string }
       transfer_ticket: {
         Args: { p_new_cpf: string; p_ticket_id: string }
         Returns: Json

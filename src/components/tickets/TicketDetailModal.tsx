@@ -10,6 +10,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import type { Ticket } from "@/types/event";
 import { SectorBadge } from "@/components/tickets/SectorBadge";
+import { ComboBadge } from "@/components/tickets/ComboBadge";
+import { PartnerInstructions } from "@/components/tickets/PartnerInstructions";
 
 interface TicketDetailModalProps {
   ticket: Ticket | null;
@@ -116,6 +118,12 @@ export function TicketDetailModal({ ticket, open, onOpenChange, onTransferred }:
             )}
             <SectorBadge sector={ticket.sectorName} size="md" className="ml-2" />
           </div>
+          {ticket.comboTitle && (
+            <p className="flex flex-wrap items-center justify-center gap-2 text-sm font-semibold text-foreground" data-testid="ticket-combo">
+              <ComboBadge />
+              <span className="break-words text-center">{ticket.comboTitle}</span>
+            </p>
+          )}
 
           {/* QR Code */}
           <div className="flex justify-center">
@@ -126,6 +134,8 @@ export function TicketDetailModal({ ticket, open, onOpenChange, onTransferred }:
               <QRCodeSVG value={ticket.qrCode} size={200} level="H" />
             </div>
           </div>
+
+          <PartnerInstructions comboTitle={ticket.comboTitle} instructions={ticket.partnerInstructions} />
 
           {/* Event Details */}
           <div className="space-y-2.5 bg-secondary/50 rounded-xl p-4">

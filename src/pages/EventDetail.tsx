@@ -24,6 +24,31 @@ import { EVENT_FALLBACK_COVER, buildEventMeta, getSiteOrigin } from "@/lib/seo";
 import { getEventPath, isUuid } from "@/lib/eventUrl";
 import { groupSectorOffers, isSingleGeneralSector, startingPrice } from "@/lib/sectors";
 import { SectorPriceList } from "@/components/events/SectorPriceList";
+import { ComboShowcase } from "@/components/events/ComboShowcase";
+import { toComboOffers, type RawCombo } from "@/lib/combos";
+
+// Combos do evento (Etapa 7.2). Consulta separada e tolerante a erro: se a tabela de combos
+// ainda não existir (migration não aplicada), a página do evento continua funcionando.
+const COMBO_COLUMNS = `
+  id, title, description, price, available_quantity, total_quantity, primary_sector_name,
+  auto_generate_partner_ticket, partner_instructions, is_active, created_at,
+  partner_event:events!ticket_combos_partner_event_id_fkey (id, title, event_date, deleted_at),
+  partner_batch:ticket_batches!ticket_combos_partner_batch_id_fkey (name, sector_name, available_quantity)
+`;
+async function fetchEventCombos(eventId: string) {
+  try {
+    const { data, error } = await supabase
+      .from("ticket_combos")
+      .select(COMBO_COLUMNS)
+      .eq("event_id", eventId)
+      .eq("is_active", true)
+      .order("created_at", { ascending: true });
+    if (error) return [];
+    return toComboOffers((data ?? []) as unknown as RawCombo[]);
+  } catch {
+    return [];
+  }
+}
 
 export default function EventDetail() {
   const params = useParams();
@@ -99,6 +124,10 @@ export default function EventDetail() {
         const activeBatch = single ? available[0] : undefined;
         const fromPrice = startingPrice(sectors);
         const totalAvailable = available.reduce((sum, s) => sum + s.available, 0);
+        const combos = await fetchEventCombos(data.id);
+        // "A partir de" = lotes à venda; combos só entram quando não há lote nenhum à venda
+        const comboPrices = combos.filter((c) => !c.soldOut).map((c) => c.price);
+        const comboFromPrice = comboPrices.length ? Math.min(...comboPrices) : null;
 
         setEvent({
           id: data.id,
@@ -110,13 +139,14 @@ export default function EventDetail() {
           location: data.location,
           venue: data.venue,
           image: data.cover_image_url || EVENT_FALLBACK_COVER,
-          price: fromPrice ?? 0,
+          price: fromPrice ?? comboFromPrice ?? 0,
           category: data.category,
           availableTickets: totalAvailable,
           organizer: "",
           activeBatchId: activeBatch?.batchId,
           activeBatchName: activeBatch?.batchName,
           sectors,
+          combos,
           feeAbsorbed: !!(data as any).fee_absorbed,
           showRemainingTickets: !!data.show_remaining_tickets,
           metaPixelId: (data as any).meta_pixel_id || null,
@@ -174,11 +204,17 @@ export default function EventDetail() {
     currency: "BRL",
   }).format(event.price);
 
-  // Sem ingressos em nenhum setor: a barra mobile mostra "Esgotado" e o checkout não abre
-  const soldOut = event.availableTickets <= 0;
+  // Sem ingressos em nenhum setor nem combo: a barra mobile mostra "Esgotado" e o checkout não abre
+  const combosOnSale = (event.combos ?? []).filter((c) => !c.soldOut).length;
+  const soldOut = event.availableTickets <= 0 && combosOnSale === 0;
   const multiSector = !isSingleGeneralSector(event.sectors ?? []);
   const sectorsOnSale = (event.sectors ?? []).filter((s) => !s.soldOut).length;
   const sectorsOnSaleLabel = soldOut ? undefined : `${sectorsOnSale} setor${sectorsOnSale !== 1 ? "es" : ""}`;
+  const baseBarLabel = multiSector ? sectorsOnSaleLabel : event.activeBatchName;
+  const barLabel =
+    soldOut || combosOnSale === 0
+      ? baseBarLabel
+      : `${baseBarLabel && event.availableTickets > 0 ? `${baseBarLabel} + ` : ""}${combosOnSale} combo${combosOnSale !== 1 ? "s" : ""}`;
 
   return (
     <MainLayout>
@@ -271,6 +307,9 @@ export default function EventDetail() {
               {!isSingleGeneralSector(event.sectors ?? []) && (
                 <SectorPriceList sectors={event.sectors ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
               )}
+              {(event.combos?.length ?? 0) > 0 && (
+                <ComboShowcase combos={event.combos ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
+              )}
               <div className="mb-8">
                 <h2 className="text-base font-semibold text-foreground mb-2">
                   Sobre o evento
@@ -338,6 +377,9 @@ export default function EventDetail() {
             {!isSingleGeneralSector(event.sectors ?? []) && (
               <SectorPriceList sectors={event.sectors ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
             )}
+            {(event.combos?.length ?? 0) > 0 && (
+              <ComboShowcase combos={event.combos ?? []} showRemaining={event.showRemainingTickets} className="mb-6" />
+            )}
             <div className="mb-6">
               <h2 className="text-base font-semibold text-foreground mb-2">
                 Sobre o evento
@@ -352,7 +394,7 @@ export default function EventDetail() {
 
       <MobilePurchaseBar
         priceLabel={formattedPrice}
-        batchName={multiSector ? sectorsOnSaleLabel : event.activeBatchName}
+        batchName={barLabel}
         soldOut={soldOut}
         onBuy={() => setDrawerOpen(true)}
       />

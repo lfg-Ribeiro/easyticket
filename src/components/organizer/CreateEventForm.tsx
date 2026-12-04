@@ -8,6 +8,8 @@ import { FieldError } from "@/components/ui/field-error";
 import { useFieldErrors } from "@/hooks/useFieldErrors";
 import { cn } from "@/lib/utils";
 import { SectorField } from "@/components/organizer/SectorField";
+import { ComboManager } from "@/components/organizer/ComboManager";
+import { comboDraftToRow, validateComboDrafts, type ComboDraft, type ComboErrors } from "@/lib/comboDrafts";
 import {
   DEFAULT_SECTOR,
   groupRowsBySector,
@@ -112,6 +114,9 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
   });
   const { errors, setErrors, revalidate, clearErrors } = useFieldErrors<EventField>();
   const [batchErrors, setBatchErrors] = useState<Record<string, BatchErrors>>({});
+  // Combos promocionais (Etapa 7.2)
+  const [combos, setCombos] = useState<ComboDraft[]>([]);
+  const [comboErrors, setComboErrors] = useState<Record<string, ComboErrors>>({});
   const contentRef = useRef<HTMLDivElement>(null);
   const nextBatchId = useRef(2); // ids únicos mesmo após remover lotes
 
@@ -151,7 +156,9 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
       batches.map((b) => ({ key: b.id, name: b.name, price: b.price, quantity: b.quantity })),
     );
     setBatchErrors(rowErrors);
-    if (Object.keys(rowErrors).length > 0) {
+    const nextComboErrors = validateComboDrafts(combos);
+    setComboErrors(nextComboErrors);
+    if (Object.keys(rowErrors).length > 0 || Object.keys(nextComboErrors).length > 0) {
       focusFirstInvalid(contentRef.current);
       return false;
     }
@@ -234,6 +241,8 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
     nextBatchId.current = 2;
     clearErrors();
     setBatchErrors({});
+    setCombos([]);
+    setComboErrors({});
   };
 
   const handleSubmit = async () => {
@@ -341,6 +350,17 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
 
         if (batchError) {
           console.error("Batch error:", batchError);
+        }
+      }
+
+      // Combos depois dos lotes (o banco confere o lote do evento parceiro)
+      if (combos.length > 0) {
+        const { error: comboError } = await supabase
+          .from("ticket_combos")
+          .insert(combos.map((c) => comboDraftToRow(c, event.id)));
+        if (comboError) {
+          console.error("Combo error:", comboError);
+          toast({ title: "Evento criado, mas os combos não foram salvos", description: comboError.message, variant: "destructive" });
         }
       }
 
@@ -706,6 +726,14 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
               <Plus className="h-4 w-4 mr-2" />
               Adicionar setor (Pista, VIP, Camarote…)
             </Button>
+
+            <ComboManager
+              combos={combos}
+              onChange={setCombos}
+              sectors={groupRowsBySector(batches, batchSector).map((g) => g.sector)}
+              errors={comboErrors}
+              onErrorsChange={setComboErrors}
+            />
 
             <div className="flex gap-3">
               <Button

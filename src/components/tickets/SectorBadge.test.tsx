@@ -5,7 +5,7 @@ import { SectorBadge } from "./SectorBadge";
 import { TicketCard } from "./TicketCard";
 import type { Ticket } from "@/types/event";
 
-const ticket = (sectorName?: string): Ticket => ({
+const ticket = (sectorName?: string, extra: Partial<Ticket> = {}): Ticket => ({
   id: "t1",
   eventId: "e1",
   event: {
@@ -18,6 +18,7 @@ const ticket = (sectorName?: string): Ticket => ({
   qrCode: "TICKET-1",
   status: "valid",
   sectorName,
+  ...extra,
 });
 
 describe("Selo do setor", () => {
@@ -52,5 +53,28 @@ describe("Selo do setor", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByTestId("sector-badge")).not.toBeInTheDocument();
+  });
+
+  it("ingresso de combo automático: selo do combo + setor, sem bloco de instruções", () => {
+    render(
+      <MemoryRouter>
+        <TicketCard ticket={ticket("Pista", { comboTitle: "Combo Esquenta + Festa" })} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("combo-badge")).toBeInTheDocument();
+    expect(screen.getByText("Combo Esquenta + Festa")).toBeInTheDocument();
+    expect(screen.getByTestId("sector-badge")).toHaveTextContent("Pista");
+    expect(screen.queryByTestId("partner-instructions")).not.toBeInTheDocument();
+  });
+
+  it("combo externo: bloco destacado com as instruções do parceiro", () => {
+    render(
+      <MemoryRouter>
+        <TicketCard ticket={ticket("Geral", { comboTitle: "Combo Bar", partnerInstructions: "Apresente este QR Code no bar até 01h" })} />
+      </MemoryRouter>,
+    );
+    const block = screen.getByTestId("partner-instructions");
+    expect(block).toHaveTextContent("Combo Bar — no parceiro");
+    expect(block).toHaveTextContent("Apresente este QR Code no bar até 01h");
   });
 });

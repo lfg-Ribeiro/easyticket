@@ -2,6 +2,8 @@ import { QrCode, Calendar, MapPin, Clock, Scissors, ChevronRight, Gift } from "l
 import { Ticket } from "@/types/event";
 import { cn, formatEventDate } from "@/lib/utils";
 import { SectorBadge } from "@/components/tickets/SectorBadge";
+import { ComboBadge } from "@/components/tickets/ComboBadge";
+import { PartnerInstructions } from "@/components/tickets/PartnerInstructions";
 
 interface TicketCardProps {
   ticket: Ticket;
@@ -90,6 +92,12 @@ export function TicketCard({ ticket, className }: TicketCardProps) {
               {ticket.quantity} ingresso{ticket.quantity > 1 ? "s" : ""}
             </p>
             <SectorBadge sector={ticket.sectorName} />
+            {ticket.comboTitle && (
+              <span className="inline-flex min-w-0 items-center gap-1" title={ticket.comboTitle}>
+                <ComboBadge />
+                <span className="truncate text-[10px] font-semibold text-foreground">{ticket.comboTitle}</span>
+              </span>
+            )}
             {ticket.isComplimentary && (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
                 <Gift className="h-3 w-3" aria-hidden="true" />
@@ -99,6 +107,7 @@ export function TicketCard({ ticket, className }: TicketCardProps) {
           </div>
           <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
         </div>
+        <PartnerInstructions comboTitle={ticket.comboTitle} instructions={ticket.partnerInstructions} className="mt-2" />
       </div>
     </article>
   );

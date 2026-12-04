@@ -15,7 +15,14 @@ type ScanResult = {
   status: "valid" | "used" | "invalid";
   message: string;
   description: string;
-  ticket?: { holder_name: string; holder_email: string; event_title: string; sector_name?: string };
+  ticket?: {
+    holder_name: string;
+    holder_email: string;
+    event_title: string;
+    sector_name?: string;
+    combo_title?: string | null;
+    partner_instructions?: string | null;
+  };
 } | null;
 
 export default function Validator() {
@@ -121,6 +128,12 @@ export default function Validator() {
         {sectorBadgeLabel(result.ticket?.sector_name) && (
           <p data-testid="scan-sector" className="mb-4 rounded-2xl border-4 border-current px-6 py-2 text-5xl font-black uppercase tracking-wide">
             {sectorBadgeLabel(result.ticket?.sector_name)}
+          </p>
+        )}
+        {result.ticket?.combo_title && (
+          <p data-testid="scan-combo" className="mb-4 flex flex-wrap items-center justify-center gap-2 text-xl font-bold">
+            <span className="rounded-lg bg-primary-foreground px-3 py-1 text-base font-black uppercase tracking-wider text-foreground">COMBO</span>
+            <span className="break-words">{result.ticket.combo_title}</span>
           </p>
         )}
         {result.ticket && <p className="text-2xl font-semibold">{result.ticket.holder_name}</p>}

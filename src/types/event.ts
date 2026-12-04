@@ -1,4 +1,5 @@
 import type { SectorOffer } from "@/lib/sectors";
+import type { ComboOffer } from "@/lib/combos";
 
 export interface Event {
   id: string;
@@ -23,6 +24,8 @@ export interface Event {
   sectors?: SectorOffer[];
   /** Organizador absorve a taxa de serviço (comprador paga só o valor do ingresso). */
   feeAbsorbed?: boolean;
+  /** Combos promocionais ativos (Evento 1 + Evento X). */
+  combos?: ComboOffer[];
 }
 
 export interface Ticket {
@@ -38,6 +41,10 @@ export interface Ticket {
   isComplimentary?: boolean;
   /** Setor do ingresso (Pista, VIP…); "Geral" nos eventos sem setores. */
   sectorName?: string;
+  /** Título do combo que gerou o ingresso (selo "COMBO"). */
+  comboTitle?: string;
+  /** Instruções de uso no parceiro (combo sem ingresso automático). */
+  partnerInstructions?: string;
 }
 
 export interface TicketType {
