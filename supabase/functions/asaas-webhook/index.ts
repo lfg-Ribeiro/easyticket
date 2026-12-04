@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
+import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -184,7 +185,7 @@ serve(async (req) => {
         .from("order_items")
         .select("item_type, sector_name, quantity, combo_title, auto_partner_ticket, partner_instructions")
         .eq("order_id", order.id);
-      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "'" }[c]!));
       const sectorTotals = new Map<string, number>();
       for (const it of items || []) {
         const title = String(it.combo_title ?? "").trim();
@@ -229,9 +230,7 @@ serve(async (req) => {
             </div>
             <p style="color: #64748b; font-size: 14px; text-align: center;">Acesse o app para ver seu QR Code.</p>
           </div>
-          <div style="background: #f8fafc; padding: 16px 24px; border-radius: 0 0 12px 12px; text-align: center;">
-            <p style="color: #94a3b8; font-size: 12px; margin: 0;">EasyTicket — Ingressos simplificados</p>
-          </div>
+          ${EMAIL_FOOTER_HTML}
         </div>
       `;
 
@@ -244,6 +243,7 @@ serve(async (req) => {
           },
           body: JSON.stringify({
             from: "EasyTicket <contato@easyticket.dev.br>",
+            reply_to: SUPPORT_EMAIL,
             to: [order.buyer_email],
             subject: `🎫 Pagamento confirmado - ${eventData?.title || "seu evento"}!`,
             html: emailHtml,

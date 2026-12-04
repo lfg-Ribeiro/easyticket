@@ -2,6 +2,7 @@ import { getOrCreateSilentCustomer } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
+import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,7 +13,7 @@ const corsHeaders = {
 function getSupabaseAdmin() {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
 }
 
@@ -48,12 +49,29 @@ serve(async (req) => {
       order_id,
     } = await req.json();
 
-    console.log("💳 [CARD] Received request. order_id:", order_id, "email:", customer_email);
+    console.log(
+      "💳 [CARD] Received request. order_id:",
+      order_id,
+      "email:",
+      customer_email,
+    );
 
-    if (!order_id || !customer_cpf || !customer_name || !holder_name || !number || !expiry_month || !expiry_year || !ccv) {
+    if (
+      !order_id ||
+      !customer_cpf ||
+      !customer_name ||
+      !holder_name ||
+      !number ||
+      !expiry_month ||
+      !expiry_year ||
+      !ccv
+    ) {
       return new Response(
         JSON.stringify({ error: "Missing required fields for card payment" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
       );
     }
 
@@ -68,26 +86,40 @@ serve(async (req) => {
       .maybeSingle();
 
     if (orderErr || !dbOrder) {
-      return new Response(
-        JSON.stringify({ error: "Pedido não encontrado" }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return new Response(JSON.stringify({ error: "Pedido não encontrado" }), {
+        status: 404,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
     if (dbOrder.payment_status !== "pending") {
       return new Response(
-        JSON.stringify({ error: "Este pedido não está mais aguardando pagamento. Atualize a página." }),
-        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({
+          error:
+            "Este pedido não está mais aguardando pagamento. Atualize a página.",
+        }),
+        {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
       );
     }
     const amount = Number(dbOrder.total_amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       return new Response(
         JSON.stringify({ error: "Valor do pedido inválido" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
       );
     }
-    if (clientAmount !== undefined && Math.abs(Number(clientAmount) - amount) >= 0.01) {
-      console.warn(`⚠️ [CARD] Valor do front (${clientAmount}) difere do pedido (${amount}); cobrando o do pedido.`);
+    if (
+      clientAmount !== undefined &&
+      Math.abs(Number(clientAmount) - amount) >= 0.01
+    ) {
+      console.warn(
+        `⚠️ [CARD] Valor do front (${clientAmount}) difere do pedido (${amount}); cobrando o do pedido.`,
+      );
     }
 
     // ── Guest user creation (single temp password) ──
@@ -98,24 +130,28 @@ serve(async (req) => {
     if (customer_email) {
       try {
         const cleanCpf = customer_cpf ? customer_cpf.replace(/\D/g, "") : null;
-        const cleanPhone = customer_phone ? customer_phone.replace(/\D/g, "") : null;
+        const cleanPhone = customer_phone
+          ? customer_phone.replace(/\D/g, "")
+          : null;
 
-        const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-          email: customer_email,
-          password: tempPassword,
-          email_confirm: true,
-          user_metadata: {
-            full_name: customer_name,
-            cpf: cleanCpf || undefined,
-            phone: cleanPhone || undefined,
-          },
-        });
+        const { data: newUser, error: createError } =
+          await supabaseAdmin.auth.admin.createUser({
+            email: customer_email,
+            password: tempPassword,
+            email_confirm: true,
+            user_metadata: {
+              full_name: customer_name,
+              cpf: cleanCpf || undefined,
+              phone: cleanPhone || undefined,
+            },
+          });
 
         if (createError) {
           console.log(`👤 [CARD GUEST] User ${customer_email} already exists`);
-          const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
+          const { data: existingUsers } =
+            await supabaseAdmin.auth.admin.listUsers();
           const existingUser = existingUsers?.users?.find(
-            (u: any) => u.email?.toLowerCase() === customer_email.toLowerCase()
+            (u: any) => u.email?.toLowerCase() === customer_email.toLowerCase(),
           );
           if (existingUser) {
             guestUserId = existingUser.id;
@@ -137,18 +173,28 @@ serve(async (req) => {
       : "https://sandbox.asaas.com/api/v3";
 
     if (!asaasApiKey) {
-      console.log("💳 [MOCK CARD] ASAAS_API_KEY not configured. Simulating card payment.");
+      console.log(
+        "💳 [MOCK CARD] ASAAS_API_KEY not configured. Simulating card payment.",
+      );
 
       if (order_id) {
         const { error: updateErr } = await supabaseAdmin
           .from("orders")
           .update({ payment_status: "confirmed" })
           .eq("id", order_id);
-        console.log("✅ [MOCK] Order update result. Error:", updateErr || "NONE");
+        console.log(
+          "✅ [MOCK] Order update result. Error:",
+          updateErr || "NONE",
+        );
       }
 
       const emailResult = order_id
-        ? await sendConfirmationEmail(supabaseAdmin, order_id, isNewUser, isNewUser ? tempPassword : null)
+        ? await sendConfirmationEmail(
+            supabaseAdmin,
+            order_id,
+            isNewUser,
+            isNewUser ? tempPassword : null,
+          )
         : { sent: false, error: "no order_id" };
 
       return new Response(
@@ -161,19 +207,29 @@ serve(async (req) => {
           email_success: emailResult.sent,
           email_error: emailResult.error || null,
         }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
       );
     }
 
     // 1. Find or create customer (notifications disabled)
     const customerResult = await getOrCreateSilentCustomer({
-      baseUrl, apiKey: asaasApiKey, cpf: customer_cpf, name: customer_name,
-      email: customer_email, mobilePhone: customer_phone,
+      baseUrl,
+      apiKey: asaasApiKey,
+      cpf: customer_cpf,
+      name: customer_name,
+      email: customer_email,
+      mobilePhone: customer_phone,
     });
     if (!customerResult.ok) {
       return new Response(
         JSON.stringify({ error: `Asaas: ${customerResult.message}` }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
       );
     }
     const customerId = customerResult.id;
@@ -185,7 +241,10 @@ serve(async (req) => {
 
     const paymentRes = await fetch(`${baseUrl}/payments`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", access_token: asaasApiKey },
+      headers: {
+        "Content-Type": "application/json",
+        access_token: asaasApiKey,
+      },
       body: JSON.stringify({
         customer: customerId,
         billingType: "CREDIT_CARD",
@@ -215,16 +274,21 @@ serve(async (req) => {
 
     if (!paymentRes.ok || !paymentData.id) {
       console.error("Asaas card payment error:", paymentData);
-      const asaasMsg = paymentData?.errors?.[0]?.description || "Falha ao processar pagamento com cartão";
-      return new Response(
-        JSON.stringify({ error: `Asaas: ${asaasMsg}` }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      const asaasMsg =
+        paymentData?.errors?.[0]?.description ||
+        "Falha ao processar pagamento com cartão";
+      return new Response(JSON.stringify({ error: `Asaas: ${asaasMsg}` }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
-    console.log(`💳 Card payment ${paymentData.id} status: ${paymentData.status}`);
+    console.log(
+      `💳 Card payment ${paymentData.id} status: ${paymentData.status}`,
+    );
 
-    const isConfirmed = paymentData.status === "CONFIRMED" || paymentData.status === "RECEIVED";
+    const isConfirmed =
+      paymentData.status === "CONFIRMED" || paymentData.status === "RECEIVED";
 
     let emailResult = { sent: false, error: "skipped" };
     if (order_id) {
@@ -233,10 +297,18 @@ serve(async (req) => {
         .from("orders")
         .update({ payment_status: newStatus, transaction_id: paymentData.id })
         .eq("id", order_id);
-      console.log(`✅ Order ${order_id} updated to '${newStatus}'. Error:`, updateErr || "NONE");
+      console.log(
+        `✅ Order ${order_id} updated to '${newStatus}'. Error:`,
+        updateErr || "NONE",
+      );
 
       if (isConfirmed) {
-        emailResult = await sendConfirmationEmail(supabaseAdmin, order_id, isNewUser, isNewUser ? tempPassword : null);
+        emailResult = await sendConfirmationEmail(
+          supabaseAdmin,
+          order_id,
+          isNewUser,
+          isNewUser ? tempPassword : null,
+        );
         await sendMetaPurchase(supabaseAdmin, order_id);
       }
     }
@@ -250,14 +322,17 @@ serve(async (req) => {
         email_success: emailResult.sent,
         email_error: emailResult.error || null,
       }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
     );
   } catch (err) {
     console.error("Card payment error:", err);
-    return new Response(
-      JSON.stringify({ error: "Internal server error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return new Response(JSON.stringify({ error: "Internal server error" }), {
+      status: 500,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 });
 
@@ -265,7 +340,7 @@ async function sendConfirmationEmail(
   supabaseAdmin: any,
   orderId: string,
   isNewUser: boolean,
-  tempPassword: string | null
+  tempPassword: string | null,
 ): Promise<{ sent: boolean; error: string }> {
   try {
     console.log("📧 [CARD EMAIL] Starting email flow for order:", orderId);
@@ -278,14 +353,20 @@ async function sendConfirmationEmail(
 
     if (fetchErr || !order) {
       console.error("❌ [CARD EMAIL] Order fetch failed:", fetchErr);
-      return { sent: false, error: `Order not found: ${fetchErr?.message ?? "unknown"}` };
+      return {
+        sent: false,
+        error: `Order not found: ${fetchErr?.message ?? "unknown"}`,
+      };
     }
 
     const event = (order as any).events;
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
 
     if (!resendApiKey) {
-      console.log("📧 [CARD EMAIL MOCK] Sem RESEND_API_KEY. Would send to:", order.buyer_email);
+      console.log(
+        "📧 [CARD EMAIL MOCK] Sem RESEND_API_KEY. Would send to:",
+        order.buyer_email,
+      );
       return { sent: false, error: "RESEND_API_KEY not configured" };
     }
 
@@ -343,20 +424,19 @@ async function sendConfirmationEmail(
           </a>
           ${guestAccountBlock}
         </div>
-        <div style="background: #f8fafc; padding: 16px 24px; border-radius: 0 0 12px 12px; text-align: center;">
-          <p style="color: #94a3b8; font-size: 12px; margin: 0;">EasyTicket — Ingressos simplificados</p>
-        </div>
+        ${EMAIL_FOOTER_HTML}
       </div>
     `;
 
     const resendRes = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${resendApiKey}`,
+        Authorization: `Bearer ${resendApiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         from: "EasyTicket <contato@easyticket.dev.br>",
+        reply_to: SUPPORT_EMAIL,
         to: [order.buyer_email],
         subject: `🎫 Pagamento confirmado - ${event?.title || "seu evento"}!`,
         html: emailHtml,
@@ -369,8 +449,15 @@ async function sendConfirmationEmail(
       console.log("✅ [CARD EMAIL] Resend sent. ID:", resendData.id);
       return { sent: true, error: "" };
     } else {
-      console.error("❌ [CARD EMAIL RESEND ERROR]:", resendRes.status, resendText);
-      return { sent: false, error: `Resend ${resendRes.status}: ${resendText}` };
+      console.error(
+        "❌ [CARD EMAIL RESEND ERROR]:",
+        resendRes.status,
+        resendText,
+      );
+      return {
+        sent: false,
+        error: `Resend ${resendRes.status}: ${resendText}`,
+      };
     }
   } catch (emailErr) {
     console.error("❌ [CARD EMAIL] Exception:", emailErr);
