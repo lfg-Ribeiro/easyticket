@@ -1,4 +1,4 @@
-import { getOrCreateSilentCustomer } from "../_shared/asaasCustomer.ts";
+import { ensureCustomerSilenced, getOrCreateSilentCustomer, normalizeBrPhone } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
@@ -14,7 +14,14 @@ serve(async (req) => {
   }
 
   try {
-    const { amount: clientAmount, customer_cpf, customer_name, order_id } = await req.json();
+    const {
+      amount: clientAmount,
+      customer_cpf,
+      customer_name,
+      customer_email,
+      customer_phone,
+      order_id,
+    } = await req.json();
 
     console.log("💰 [PIX] Received request. order_id:", order_id);
 
@@ -34,7 +41,7 @@ serve(async (req) => {
     // lotes de cada setor), nunca do front.
     const { data: order, error: orderErr } = await supabaseAdmin
       .from("orders")
-      .select("id, total_amount, payment_status")
+      .select("id, total_amount, payment_status, buyer_email, buyer_phone")
       .eq("id", order_id)
       .maybeSingle();
 
@@ -71,10 +78,16 @@ serve(async (req) => {
     if (asaasApiKey) {
       // ── Real Asaas Integration ──
 
-      // 1. Create or find customer
+      // 1. Cliente SEMPRE silenciado (notificationDisabled: true) antes da cobrança, com o telefone
+      //    e o e-mail reais do comprador (do formulário ou, se faltar, do pedido no banco)
       const customerResult = await getOrCreateSilentCustomer({
-      baseUrl, apiKey: asaasApiKey, cpf: customer_cpf, name: customer_name,
-    });
+        baseUrl,
+        apiKey: asaasApiKey,
+        cpf: customer_cpf,
+        name: customer_name,
+        email: (customer_email || order.buyer_email || "").trim() || null,
+        mobilePhone: normalizeBrPhone(customer_phone) || normalizeBrPhone(order.buyer_phone),
+      });
     if (!customerResult.ok) {
       return new Response(
         JSON.stringify({ error: `Asaas: ${customerResult.message}` }),
@@ -99,10 +112,14 @@ serve(async (req) => {
           dueDate: today,
           description: "Ingresso EasyTicket",
           externalReference: order_id,
+          // Trava dupla contra a taxa de mensageria (o cliente já foi silenciado acima)
+          notificationDisabled: true,
         }),
       });
 
       const paymentData = await paymentRes.json();
+      // Reconfere o silêncio do cliente logo após criar a cobrança
+      await ensureCustomerSilenced({ baseUrl, apiKey: asaasApiKey, customerId });
       if (!paymentRes.ok || !paymentData.id) {
         console.error("Asaas payment error:", paymentData);
         const asaasMsg = paymentData?.errors?.[0]?.description || "Falha ao gerar cobrança PIX no Asaas";

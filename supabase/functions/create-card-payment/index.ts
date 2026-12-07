@@ -1,4 +1,4 @@
-import { getOrCreateSilentCustomer } from "../_shared/asaasCustomer.ts";
+import { ensureCustomerSilenced, getOrCreateSilentCustomer, normalizeBrPhone } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
@@ -81,7 +81,7 @@ serve(async (req) => {
     // calculados pela RPC reserve_order_items), nunca do front.
     const { data: dbOrder, error: orderErr } = await supabaseAdmin
       .from("orders")
-      .select("id, total_amount, payment_status")
+      .select("id, total_amount, payment_status, buyer_email, buyer_phone")
       .eq("id", order_id)
       .maybeSingle();
 
@@ -214,14 +214,18 @@ serve(async (req) => {
       );
     }
 
-    // 1. Find or create customer (notifications disabled)
+    // 1. Cliente SEMPRE silenciado (notificationDisabled: true) ANTES da cobrança, com o telefone e
+    //    o e-mail reais do comprador (do formulário ou, se faltar, do pedido no banco). Assim o
+    //    creditCardHolderInfo abaixo usa exatamente o mesmo contato já silenciado.
+    const buyerPhone = normalizeBrPhone(customer_phone) || normalizeBrPhone(dbOrder.buyer_phone);
+    const buyerEmail = (customer_email || dbOrder.buyer_email || "").trim() || null;
     const customerResult = await getOrCreateSilentCustomer({
       baseUrl,
       apiKey: asaasApiKey,
       cpf: customer_cpf,
       name: customer_name,
-      email: customer_email,
-      mobilePhone: customer_phone,
+      email: buyerEmail,
+      mobilePhone: buyerPhone,
     });
     if (!customerResult.ok) {
       return new Response(
@@ -234,6 +238,18 @@ serve(async (req) => {
     }
     const customerId = customerResult.id;
     const cleanCpf = customer_cpf.replace(/\D/g, "");
+    // Mesmo telefone/e-mail do cliente silenciado (nunca um telefone fixo/inventado)
+    const holderPhone = customerResult.mobilePhone;
+    const holderEmail = customerResult.email;
+    if (!holderPhone) {
+      return new Response(
+        JSON.stringify({ error: "Informe um celular válido com DDD para pagar com cartão." }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
+    }
 
     // 2. Create credit card payment
     const today = new Date().toISOString().split("T")[0];
@@ -252,6 +268,8 @@ serve(async (req) => {
         externalReference: order_id,
         dueDate: today,
         description: "Ingresso EasyTicket",
+        // Trava dupla contra a taxa de mensageria (o cliente já foi silenciado acima)
+        notificationDisabled: true,
         creditCard: {
           holderName: holder_name,
           number: cleanCardNumber,
@@ -262,15 +280,20 @@ serve(async (req) => {
         creditCardHolderInfo: {
           name: customer_name,
           cpfCnpj: cleanCpf,
-          email: customer_email || undefined,
+          email: holderEmail || undefined,
           postalCode: "01001000",
           addressNumber: "0",
-          phone: "11999999999",
+          phone: holderPhone,
+          mobilePhone: holderPhone,
         },
       }),
     });
 
     const paymentData = await paymentRes.json();
+
+    // 3. Reconfere o silêncio do cliente depois da cobrança (o creditCardHolderInfo pode mexer no
+    //    cadastro): se voltou a ficar ativo, desliga de novo antes das próximas notificações.
+    await ensureCustomerSilenced({ baseUrl, apiKey: asaasApiKey, customerId });
 
     if (!paymentRes.ok || !paymentData.id) {
       console.error("Asaas card payment error:", paymentData);

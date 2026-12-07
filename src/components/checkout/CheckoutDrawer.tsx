@@ -249,6 +249,9 @@ export function CheckoutDrawer({
             amount: Number(checkoutResult.order?.total_amount ?? total),
             customer_cpf: formData.cpf,
             customer_name: formData.name,
+            // contato real do comprador: o cliente do Asaas é silenciado com ele (sem taxa de mensageria)
+            customer_email: formData.email,
+            customer_phone: formData.phone,
             order_id: orderId,
           },
         },
