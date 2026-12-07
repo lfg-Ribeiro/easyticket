@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getOrCreateGuestAccount } from "../_shared/firstAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -58,15 +59,6 @@ function parseItems(body: CheckoutBody): { items: CartItem[] | null; legacyQuant
   return { items: null, legacyQuantity: qty };
 }
 
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  let result = "";
-  for (let i = 0; i < 6; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `Easy${result}!`;
-}
-
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -122,60 +114,25 @@ serve(async (req) => {
       return json({ error: `Máximo de ${MAX_TICKETS_PER_ORDER} ingressos por pedido.` }, 400);
     }
 
-    // ── Guest Checkout: Silent user creation ──
+    // ── Guest Checkout: cria acesso provisório só para e-mails ainda sem conta ──
     let guestUserId: string | null = null;
     let isNewUser = false;
-    const tempPassword = generateTempPassword(); // single source of truth
+    let tempPassword: string | null = null;
 
     try {
-      // Try to create user directly — if exists, Supabase returns an error
-      const cleanCpf = buyer_cpf ? buyer_cpf.replace(/\D/g, "") : null;
-      const cleanPhone = buyer_phone ? buyer_phone.replace(/\D/g, "") : null;
-
-      const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
+      const account = await getOrCreateGuestAccount(supabaseAdmin, {
         email: buyer_email,
-        password: tempPassword,
-        email_confirm: true,
-        user_metadata: {
-          full_name: buyer_name,
-          cpf: cleanCpf || undefined,
-          phone: cleanPhone || undefined,
-        },
+        fullName: buyer_name,
+        cpf: buyer_cpf || null,
+        phone: buyer_phone || null,
       });
-
-      if (createError) {
-        // User already exists — find them
-        console.log(`👤 [GUEST] User ${buyer_email} already exists, finding...`);
-        const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers();
-        const existingUser = existingUsers?.users?.find(
-          (u: any) => u.email?.toLowerCase() === buyer_email.toLowerCase()
-        );
-        if (existingUser) {
-          guestUserId = existingUser.id;
-        }
-      } else if (newUser?.user) {
-        isNewUser = true;
-        guestUserId = newUser.user.id;
-        console.log(`🔑 [GUEST] Created user ${buyer_email}`);
-
-        // Fire-and-forget: send branded welcome email with recovery link
-        try {
-          const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-          const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-          fetch(`${supabaseUrl}/functions/v1/send-welcome-email`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Authorization": `Bearer ${serviceKey}`,
-            },
-            body: JSON.stringify({ email: buyer_email, name: buyer_name }),
-          }).then(r => r.json()).then(d => console.log("📧 Welcome email result:", d)).catch(e => console.error("📧 Welcome email fire-and-forget error:", e));
-        } catch (welcomeErr) {
-          console.error("📧 Welcome email call error:", welcomeErr);
-        }
-      }
+      guestUserId = account.userId;
+      isNewUser = account.isNewUser;
+      tempPassword = account.tempPassword;
+      console.log(isNewUser ? `🔑 [GUEST] Created user ${buyer_email}` : `👤 [GUEST] Reusing account ${buyer_email}`);
     } catch (userErr) {
       console.error("Guest user flow error:", userErr);
+      return json({ error: "Não foi possível preparar seu acesso. Revise os dados e tente novamente." }, 400);
     }
 
     const transactionId = `TXN-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
@@ -243,6 +200,24 @@ serve(async (req) => {
       .select("*")
       .eq("order_id", order.id)
       .order("created_at", { ascending: true });
+
+    // O primeiro acesso só é comunicado depois que pedido, estoque e ingressos foram reservados.
+    if (isNewUser && tempPassword) {
+      try {
+        const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+        const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+        fetch(`${supabaseUrl}/functions/v1/send-welcome-email`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${serviceKey}`,
+          },
+          body: JSON.stringify({ email: buyer_email, name: buyer_name, tempPassword }),
+        }).then(r => r.json()).then(d => console.log("📧 Welcome email result:", d)).catch(e => console.error("📧 Welcome email fire-and-forget error:", e));
+      } catch (welcomeErr) {
+        console.error("📧 Welcome email call error:", welcomeErr);
+      }
+    }
 
     return json({
       order: fullOrder,

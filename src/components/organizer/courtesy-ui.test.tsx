@@ -65,6 +65,10 @@ beforeEach(() => {
   mock.state.queries = [];
   mock.state.ignoreFilters = false;
   (mock.state.rpc as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({ data: null, error: null });
+  (mock.state.invoke as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue({
+    data: { issued: 1, user_linked: true, account_created: false, email_sent: true, qr_codes: ["TICKET-22222222-1-CCCCCCCC"] },
+    error: null,
+  });
   toast.mockReset();
   auth.value = { user: { email: "produtor@x.com" }, canAccessOrganizer: true };
   Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
@@ -104,13 +108,13 @@ describe("Cortesia Master — visível somente para os donos da plataforma", () 
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("o modal Master lista TODOS os eventos (via RPC) e emite pela RPC de admin, com CPF só em dígitos", async () => {
+  it("o modal Master lista TODOS os eventos e emite cortesia admin pela função segura, com CPF só em dígitos", async () => {
     auth.value = { user: { email: "lribeiro@easyticket.com" }, canAccessOrganizer: true };
-    (mock.state.rpc as ReturnType<typeof vi.fn>).mockImplementation(async (name: string) => {
-      if (name === "list_admin_courtesy_events") {
-        return { data: [{ id: "e9", title: "Evento Não Publicado", event_date: "2026-12-09", published: false }], error: null };
-      }
-      return { data: { issued: 2, user_linked: false, qr_codes: ["TICKET-11111111-1-AAAAAAAA", "TICKET-11111111-2-BBBBBBBB"] }, error: null };
+    (mock.state.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: [{ id: "e9", title: "Evento Não Publicado", event_date: "2026-12-09", published: false }], error: null,
+    });
+    (mock.state.invoke as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { issued: 2, user_linked: true, account_created: true, email_sent: true, qr_codes: ["TICKET-11111111-1-AAAAAAAA", "TICKET-11111111-2-BBBBBBBB"] }, error: null,
     });
     render(<CourtesySection events={[]} />);
     fireEvent.click(screen.getByRole("button", { name: /cortesia master/i }));
@@ -125,14 +129,17 @@ describe("Cortesia Master — visível somente para os donos da plataforma", () 
     fireEvent.click(within(dialog).getByRole("button", { name: /emitir cortesia/i }));
 
     await waitFor(() => expect(within(dialog).getByText(/2 cortesias emitidas para Maria Convidada/)).toBeInTheDocument());
-    expect(mock.state.rpc).toHaveBeenCalledWith("issue_admin_courtesy", {
-      p_event_id: "e9",
-      p_guest_name: "Maria Convidada",
-      p_guest_email: "maria@email.com",
-      p_guest_cpf: "52998224725",
-      p_quantity: 2,
+    expect(mock.state.invoke).toHaveBeenCalledWith("issue-courtesy", {
+      body: {
+        courtesy_type: "admin",
+        event_id: "e9",
+        guest_name: "Maria Convidada",
+        guest_email: "maria@email.com",
+        guest_cpf: "52998224725",
+        quantity: 2,
+      },
     });
-    expect(within(dialog).getByText(/assim que o convidado criar a conta/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Criamos o acesso do convidado/i)).toBeInTheDocument();
     expect(within(dialog).getByText("TICKET-11111111-1-AAAAAAAA")).toBeInTheDocument();
   });
 });
@@ -180,8 +187,7 @@ describe("Emitir Cortesia (produtor) — validação inline", () => {
     expect(within(dialog).getByText("A quantidade máxima é 20")).toBeInTheDocument();
   });
 
-  it("com um único evento, ele já vem selecionado; emite pela RPC de PRODUTOR (nunca a de admin)", async () => {
-    (mock.state.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { issued: 1, user_linked: true, qr_codes: ["TICKET-22222222-1-CCCCCCCC"] }, error: null });
+  it("com um único evento, ele já vem selecionado; emite como PRODUTOR pela função segura (nunca admin)", async () => {
     const dialog = await openProducerModal([EVENTS[0]]);
     change("courtesy-name", "Ana Souza");
     change("courtesy-email", "ana@email.com");
@@ -190,24 +196,25 @@ describe("Emitir Cortesia (produtor) — validação inline", () => {
 
     await waitFor(() => expect(within(dialog).getByText(/1 cortesia emitida para Ana Souza/)).toBeInTheDocument());
     expect(within(dialog).getByText(/já aparece em Meus Ingressos/i)).toBeInTheDocument();
-    const names = (mock.state.rpc as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
-    expect(names).toEqual(["issue_organizer_courtesy"]);
-    expect(names).not.toContain("issue_admin_courtesy");
+    expect(mock.state.invoke).toHaveBeenCalledWith("issue-courtesy", {
+      body: expect.objectContaining({ courtesy_type: "organizer", event_id: "e1" }),
+    });
+    expect(mock.state.rpc).not.toHaveBeenCalled();
   });
 
   it("erro do servidor em campo (CPF) aparece inline; permissão negada vira toast", async () => {
-    const rpc = mock.state.rpc as ReturnType<typeof vi.fn>;
+    const invoke = mock.state.invoke as ReturnType<typeof vi.fn>;
     const dialog = await openProducerModal([EVENTS[0]]);
     change("courtesy-name", "Ana Souza");
     change("courtesy-email", "ana@email.com");
     change("courtesy-cpf", VALID_CPF);
 
-    rpc.mockResolvedValueOnce({ data: null, error: { code: "22023", message: "CPF do convidado inválido" } });
+    invoke.mockResolvedValueOnce({ data: null, error: { code: "22023", message: "CPF do convidado inválido" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^emitir cortesia$/i }));
     expect(await within(dialog).findByText("CPF inválido. Confira os números digitados")).toBeInTheDocument();
 
     change("courtesy-cpf", "39053344705");
-    rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "Não autorizado" } });
+    invoke.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "Não autorizado" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /^emitir cortesia$/i }));
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Erro ao emitir cortesia", variant: "destructive" })),

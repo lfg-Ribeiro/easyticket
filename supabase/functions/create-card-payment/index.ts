@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
+import { getOrCreateGuestAccount, renderAccountAccessBlock } from "../_shared/firstAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -15,15 +16,6 @@ function getSupabaseAdmin() {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   );
-}
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  let result = "";
-  for (let i = 0; i < 6; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return `Easy${result}!`;
 }
 
 serve(async (req) => {
@@ -122,47 +114,36 @@ serve(async (req) => {
       );
     }
 
-    // ── Guest user creation (single temp password) ──
+    // ── Guest user creation (uma única senha provisória; conta existente nunca é alterada) ──
     let guestUserId: string | null = null;
     let isNewUser = false;
-    const tempPassword = generateTempPassword();
+    let tempPassword: string | null = null;
 
     if (customer_email) {
       try {
-        const cleanCpf = customer_cpf ? customer_cpf.replace(/\D/g, "") : null;
-        const cleanPhone = customer_phone
-          ? customer_phone.replace(/\D/g, "")
-          : null;
+        const account = await getOrCreateGuestAccount(supabaseAdmin, {
+          email: customer_email,
+          fullName: customer_name,
+          cpf: customer_cpf,
+          phone: customer_phone,
+        });
+        guestUserId = account.userId;
+        isNewUser = account.isNewUser;
+        tempPassword = account.tempPassword;
+        console.log(isNewUser ? `🔑 [CARD GUEST] Created user ${customer_email}` : `👤 [CARD GUEST] Reusing account ${customer_email}`);
 
-        const { data: newUser, error: createError } =
-          await supabaseAdmin.auth.admin.createUser({
-            email: customer_email,
-            password: tempPassword,
-            email_confirm: true,
-            user_metadata: {
-              full_name: customer_name,
-              cpf: cleanCpf || undefined,
-              phone: cleanPhone || undefined,
-            },
-          });
-
-        if (createError) {
-          console.log(`👤 [CARD GUEST] User ${customer_email} already exists`);
-          const { data: existingUsers } =
-            await supabaseAdmin.auth.admin.listUsers();
-          const existingUser = existingUsers?.users?.find(
-            (u: any) => u.email?.toLowerCase() === customer_email.toLowerCase(),
-          );
-          if (existingUser) {
-            guestUserId = existingUser.id;
-          }
-        } else if (newUser?.user) {
-          isNewUser = true;
-          guestUserId = newUser.user.id;
-          console.log(`🔑 [CARD GUEST] Created user ${customer_email}`);
-        }
+        // Cobre pedidos antigos que chegaram ao cartão sem o vínculo criado pelo checkout.
+        await supabaseAdmin
+          .from("tickets")
+          .update({ user_id: guestUserId })
+          .eq("order_id", order_id)
+          .is("user_id", null);
       } catch (userErr) {
         console.error("Card guest user flow error:", userErr);
+        return new Response(
+          JSON.stringify({ error: "Não foi possível preparar o acesso do comprador." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
       }
     }
 
@@ -393,35 +374,7 @@ async function sendConfirmationEmail(
       return { sent: false, error: "RESEND_API_KEY not configured" };
     }
 
-    const loginUrl = "https://www.easyticket.dev.br/auth";
-
-    let guestAccountBlock = "";
-    if (isNewUser && tempPassword) {
-      guestAccountBlock = `
-        <div style="margin-top: 20px; background: #fffbeb; border: 1px solid #fbbf24; border-radius: 10px; padding: 20px; text-align: center;">
-          <p style="color: #92400e; font-size: 14px; font-weight: 600; margin: 0 0 8px;">🔐 Sua conta foi criada automaticamente</p>
-          <p style="color: #78716c; font-size: 13px; line-height: 1.5; margin: 0 0 12px;">
-            Use a senha provisória abaixo para acessar seus ingressos. Recomendamos alterá-la após o primeiro acesso.
-          </p>
-          <div style="background: #ffffff; border: 2px dashed #f59e0b; border-radius: 8px; padding: 12px; margin-bottom: 16px;">
-            <span style="font-family: monospace; font-size: 20px; font-weight: 700; color: #1e293b; letter-spacing: 2px;">${tempPassword}</span>
-          </div>
-          <a href="${loginUrl}" style="display: inline-block; background: #1e293b; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;">
-            Acessar minha conta →
-          </a>
-        </div>`;
-    } else {
-      guestAccountBlock = `
-        <div style="margin-top: 20px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 10px; padding: 20px; text-align: center;">
-          <p style="color: #166534; font-size: 14px; font-weight: 600; margin: 0 0 8px;">✅ Você já possui uma conta no EasyTicket</p>
-          <p style="color: #78716c; font-size: 13px; line-height: 1.5; margin: 0 0 12px;">
-            Acesse usando sua senha cadastrada para ver seus ingressos.
-          </p>
-          <a href="${loginUrl}" style="display: inline-block; background: #1e293b; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;">
-            Acessar minha conta →
-          </a>
-        </div>`;
-    }
+    const guestAccountBlock = renderAccountAccessBlock({ isNewUser, tempPassword });
 
     const emailHtml = `
       <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff;">

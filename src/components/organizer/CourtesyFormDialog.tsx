@@ -48,6 +48,8 @@ interface IssueResult {
   issued: number;
   user_linked: boolean;
   qr_codes: string[];
+  account_created: boolean;
+  email_sent: boolean;
 }
 
 export interface CourtesyFormDialogProps {
@@ -57,7 +59,7 @@ export interface CourtesyFormDialogProps {
   description: string;
   events: CourtesyEventOption[];
   eventsLoading?: boolean;
-  /** RPC executada no servidor (a autorização real é feita lá). */
+  /** Tipo da cortesia; a função segura executa a RPC correspondente com a sessão do usuário. */
   rpc: "issue_admin_courtesy" | "issue_organizer_courtesy";
   onIssued?: () => void;
 }
@@ -108,17 +110,27 @@ export function CourtesyFormDialog({
     }
 
     setSubmitting(true);
-    const { data, error } = await supabase.rpc(rpc as "issue_admin_courtesy", {
-      p_event_id: values.eventId,
-      p_guest_name: values.name.trim(),
-      p_guest_email: values.email.trim().toLowerCase(),
-      p_guest_cpf: onlyDigits(values.cpf),
-      p_quantity: Number(values.quantity),
+    const { data, error } = await supabase.functions.invoke("issue-courtesy", {
+      body: {
+        courtesy_type: rpc === "issue_admin_courtesy" ? "admin" : "organizer",
+        event_id: values.eventId,
+        guest_name: values.name.trim(),
+        guest_email: values.email.trim().toLowerCase(),
+        guest_cpf: onlyDigits(values.cpf),
+        quantity: Number(values.quantity),
+      },
     });
-    setSubmitting(false);
 
     if (error) {
-      const info = describeCourtesyError(error);
+      let normalizedError = error as { code?: string; message?: string; context?: Response };
+      const responseBody = await normalizedError.context?.clone().json().catch(() => null) as
+        | { error?: string; code?: string }
+        | null;
+      if (responseBody) {
+        normalizedError = { ...normalizedError, code: responseBody.code, message: responseBody.error };
+      }
+      setSubmitting(false);
+      const info = describeCourtesyError(normalizedError);
       if (info.field) {
         setErrors({ [info.field]: info.message });
         focusFirstInvalid(contentRef.current);
@@ -128,8 +140,14 @@ export function CourtesyFormDialog({
       return;
     }
 
-    setResult(data as unknown as IssueResult);
-    toast({ title: "Cortesia emitida!" });
+    setSubmitting(false);
+    const issueResult = data as unknown as IssueResult;
+    setResult(issueResult);
+    toast({
+      title: "Cortesia emitida!",
+      description: issueResult.email_sent ? "O convidado recebeu as instruções por e-mail." : "A cortesia foi emitida, mas o e-mail não pôde ser enviado.",
+      variant: issueResult.email_sent ? "default" : "destructive",
+    });
     onIssued?.();
   };
 
@@ -170,9 +188,9 @@ export function CourtesyFormDialog({
                 {values.name.trim()}.
               </p>
               <p className="mt-1 text-muted-foreground">
-                {result.user_linked
-                  ? "O ingresso já aparece em Meus Ingressos do convidado."
-                  : "O ingresso aparecerá em Meus Ingressos assim que o convidado criar a conta com este e-mail."}
+                {result.account_created
+                  ? "Criamos o acesso do convidado e vinculamos a cortesia à nova conta."
+                  : "O ingresso já aparece em Meus Ingressos da conta existente do convidado."}
               </p>
             </div>
             <ul className="space-y-2">

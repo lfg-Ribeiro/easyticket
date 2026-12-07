@@ -15,6 +15,8 @@ export interface MockState {
   db: Record<string, Row[]>;
   /** Respostas das RPCs, por nome. */
   rpc: (name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  /** Respostas das Edge Functions, por nome. */
+  invoke: (name: string, options?: { body?: Record<string, unknown> }) => Promise<{ data: unknown; error: unknown }>;
   queries: RecordedQuery[];
   /** true: ignora .eq() (simula uma consulta/RLS que "vazaria" linhas) */
   ignoreFilters?: boolean;
@@ -25,6 +27,7 @@ export interface MockState {
 export const createMockState = (): MockState => ({
   db: {},
   rpc: vi.fn(async () => ({ data: null, error: null })),
+  invoke: vi.fn(async () => ({ data: null, error: null })),
   queries: [],
 });
 
@@ -118,7 +121,7 @@ export function createSupabaseMock(state: MockState) {
   return {
     from,
     rpc: (name: string, args?: Record<string, unknown>) => state.rpc(name, args),
-    functions: { invoke: vi.fn(async () => ({ data: null, error: null })) },
+    functions: { invoke: (name: string, options?: { body?: Record<string, unknown> }) => state.invoke(name, options) },
     auth: { getSession: vi.fn(async () => ({ data: { session: null } })) },
     storage: { from: () => ({ upload: vi.fn(), getPublicUrl: vi.fn(() => ({ data: { publicUrl: "" } })) }) },
   };

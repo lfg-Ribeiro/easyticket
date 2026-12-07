@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
+import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
+import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -123,13 +125,12 @@ serve(async (req) => {
                   </tr>
                 </table>
               </div>
-              <a href="${Deno.env.get("SUPABASE_URL")?.replace(".supabase.co", "")}/tickets" style="display: block; background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%); color: #ffffff; padding: 16px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 16px; text-align: center;">
+              <a href="https://www.easyticket.dev.br/tickets" style="display: block; background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%); color: #ffffff; padding: 16px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 16px; text-align: center;">
                 Ver Meu QR Code →
               </a>
+              ${renderAccountAccessBlock({ isNewUser: false, tempPassword: null })}
             </div>
-            <div style="background: #f8fafc; padding: 16px 24px; border-radius: 0 0 12px 12px; text-align: center;">
-              <p style="color: #94a3b8; font-size: 12px; margin: 0;">EasyTicket — Ingressos simplificados</p>
-            </div>
+            ${EMAIL_FOOTER_HTML}
           </div>
         `;
 
@@ -146,6 +147,7 @@ serve(async (req) => {
             },
             body: JSON.stringify({
               from: "EasyTicket <contato@easyticket.dev.br>",
+              reply_to: SUPPORT_EMAIL,
               to: [order.buyer_email],
               subject: `🎫 Pagamento confirmado - ${event?.title || "seu evento"}!`,
               html: emailHtml,

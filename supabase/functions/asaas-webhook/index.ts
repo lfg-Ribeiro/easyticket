@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
+import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -229,6 +230,7 @@ serve(async (req) => {
               </table>
             </div>
             <p style="color: #64748b; font-size: 14px; text-align: center;">Acesse o app para ver seu QR Code.</p>
+            ${renderAccountAccessBlock({ isNewUser: false, tempPassword: null })}
           </div>
           ${EMAIL_FOOTER_HTML}
         </div>
