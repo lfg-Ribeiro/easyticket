@@ -28,7 +28,7 @@ describe("Gerador de link de indicação com slug", () => {
     render(<AffiliatesSection events={[{ id: UUID, title: "Pul Pari Ursanos", slug: "pul_pari_ursanos" }]} />);
     fireEvent.click(await screen.findByRole("button", { name: /copiar link de atlética engenharia/i }));
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/event/pul_pari_ursanos?ref=atletica_engenharia`),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`https://www.easyticket.dev.br/event/pul_pari_ursanos?ref=atletica_engenharia`),
     );
   });
 
@@ -36,7 +36,7 @@ describe("Gerador de link de indicação com slug", () => {
     render(<AffiliatesSection events={[{ id: UUID, title: "Evento Antigo", slug: null }]} />);
     fireEvent.click(await screen.findByRole("button", { name: /copiar link de atlética engenharia/i }));
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/event/${UUID}?ref=atletica_engenharia`),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`https://www.easyticket.dev.br/event/${UUID}?ref=atletica_engenharia`),
     );
   });
 });

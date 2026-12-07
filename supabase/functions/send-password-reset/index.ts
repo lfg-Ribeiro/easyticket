@@ -1,3 +1,4 @@
+import { UPDATE_PASSWORD_URL } from "../_shared/siteUrls.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
@@ -33,7 +34,7 @@ serve(async (req) => {
         type: "recovery",
         email,
         options: {
-          redirectTo: "https://www.easyticket.dev.br/update-password",
+          redirectTo: UPDATE_PASSWORD_URL,
         },
       });
 

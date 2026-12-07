@@ -190,7 +190,7 @@ describe("Atléticas & Comissionados — gerador de link", () => {
     render(<AffiliatesSection events={EVENTS} />);
     fireEvent.click(await screen.findByRole("button", { name: /copiar link de atlética engenharia/i }));
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/event/e1?ref=atletica_engenharia`),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`https://www.easyticket.dev.br/event/e1?ref=atletica_engenharia`),
     );
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Link copiado!" }));
   });

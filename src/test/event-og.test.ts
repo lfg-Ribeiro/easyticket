@@ -60,13 +60,8 @@ describe("utilitários", () => {
     expect(normalizeRefParam(undefined)).toBeNull();
   });
 
-  it("getSiteOrigin: produção (apex ou www) -> www; preview -> o próprio host", () => {
-    expect(getSiteOrigin("easyticket.dev.br")).toBe(ORIGIN);
-    expect(getSiteOrigin("www.easyticket.dev.br")).toBe(ORIGIN);
-    expect(getSiteOrigin("www.easyticket.dev.br:443")).toBe(ORIGIN);
-    expect(getSiteOrigin("preview-abc.vercel.app")).toBe("https://preview-abc.vercel.app");
-    expect(getSiteOrigin(undefined)).toBe(ORIGIN);
-    expect(getSiteOrigin("evil.com/\"><script>")).toBe(ORIGIN);
+  it("getSiteOrigin: sempre o domínio oficial (www), inclusive em deploy de preview", () => {
+    expect(getSiteOrigin()).toBe(ORIGIN);
   });
 
   it("absoluteHttpUrl só aceita http(s)", () => {
@@ -323,11 +318,12 @@ describe("handler", () => {
     expect(res.body).not.toMatch(/[?&]ref=/);
   });
 
-  it("preview deployment usa o próprio host (x-forwarded-host)", async () => {
+  it("deploy de preview (*.vercel.app) também aponta para o domínio oficial", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => [{ ...event, cover_image_url: null }] })));
     const res = makeRes();
     await handler({ query: { slug: "pul_pari_ursanos" }, headers: { "x-forwarded-host": "preview-1.vercel.app" } }, res);
-    expect(res.body).toContain("https://preview-1.vercel.app/og-image.png");
+    expect(res.body).toContain(`${ORIGIN}/og-image.png`);
+    expect(res.body).not.toContain("vercel.app");
   });
 });
 

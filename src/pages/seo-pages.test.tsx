@@ -51,7 +51,7 @@ describe("SEO por página", () => {
     );
     await waitFor(() => expect(document.title).toBe("Pul Pari — Ingressos | EasyTicket"));
     expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute("content")).toBe("https://cdn.example.com/capa.jpg");
-    expect(canonicalHref()).toBe(`${window.location.origin}/event/pul-pari`);
+    expect(canonicalHref()).toBe(`https://www.easyticket.dev.br/event/pul-pari`);
     const [ld] = jsonLd();
     expect(ld).toMatchObject({
       "@type": "Event",
@@ -71,7 +71,7 @@ describe("SEO por página", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Todos os eventos" })).toBeInTheDocument();
     await waitFor(() => expect(jsonLd()).toHaveLength(1));
     expect(document.title).toBe("Todos os eventos | EasyTicket");
-    expect(canonicalHref()).toBe(`${window.location.origin}/eventos`);
+    expect(canonicalHref()).toBe(`https://www.easyticket.dev.br/eventos`);
     expect(jsonLd()[0]).toMatchObject({ "@type": "ItemList", itemListElement: [{ position: 1, name: "Pul Pari" }] });
   });
 
@@ -86,6 +86,6 @@ describe("SEO por página", () => {
     );
     expect(document.title).toBe(title);
     expect(document.head.querySelector('meta[name="description"]')?.getAttribute("content")).toMatch(/EasyTicket/);
-    expect(canonicalHref()).toBe(`${window.location.origin}${route}`);
+    expect(canonicalHref()).toBe(`https://www.easyticket.dev.br${route}`);
   });
 });

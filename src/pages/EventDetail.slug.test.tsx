@@ -20,7 +20,7 @@ vi.mock("@/components/checkout/CheckoutPanel", () => ({ CheckoutPanel: () => nul
 vi.mock("@/components/checkout/CheckoutDrawer", () => ({ CheckoutDrawer: () => null }));
 
 const UUID = "123e4567-e89b-12d3-a456-426614174000";
-const origin = window.location.origin;
+const origin = "https://www.easyticket.dev.br"; // links públicos: sempre o domínio oficial
 
 const eventRow = (overrides: Record<string, unknown> = {}) => ({
   id: UUID, slug: "pul_pari_ursanos", title: "Pul Pari Ursanos", description: "Descrição", event_date: "2026-12-01",

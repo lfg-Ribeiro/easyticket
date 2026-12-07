@@ -1,4 +1,11 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  PAID_ORDER_STATUSES,
+  summarizeOrders,
+  summarizeOrdersByEvent,
+  type FinancialOrder,
+  type FinancialSummary,
+} from "../_shared/financials.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -54,47 +61,46 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Confirmed/paid orders only — never count pending/failed/expired
-    const CONFIRMED_STATUSES = ["confirmed", "paid", "approved"];
-
+    // Só pedidos pagos/confirmados (cortesias não têm pedido, então nunca entram aqui)
     let ordersQ = supabaseAdmin
       .from("orders")
-      .select("id, subtotal, total_amount, service_fee, platform_fee, quantity, payment_status")
-      .in("payment_status", CONFIRMED_STATUSES);
+      .select("id, event_id, subtotal, total_amount, service_fee, platform_fee, quantity, payment_status, events(fee_absorbed)")
+      .in("payment_status", [...PAID_ORDER_STATUSES]);
     if (scopeIds) ordersQ = ordersQ.in("event_id", scopeIds.length ? scopeIds : ["00000000-0000-0000-0000-000000000000"]);
-    const { data: orders, error: ordersError } = await ordersQ;
+    const { data: orderRows, error: ordersError } = await ordersQ;
 
-    console.log("Confirmed orders fetched:", orders?.length, "Error:", ordersError);
+    console.log("Confirmed orders fetched:", orderRows?.length, "Error:", ordersError);
 
-    // Organizer revenue = strictly the subtotal (ticket value), NEVER the platform fee
-    const total_revenue = (orders || []).reduce(
-      (sum: number, o: any) => sum + Number(o.subtotal ?? (Number(o.total_amount) - Number(o.platform_fee ?? o.service_fee ?? 0))),
-      0
-    );
-    const total_fees = (orders || []).reduce(
-      (sum: number, o: any) => sum + Number(o.platform_fee ?? o.service_fee ?? 0),
-      0
-    );
-    const total_tickets = (orders || []).reduce(
-      (sum: number, o: any) => sum + Number(o.quantity),
-      0
-    );
+    // deno-lint-ignore no-explicit-any
+    const orders: FinancialOrder[] = (orderRows || []).map((o: any) => ({
+      ...o,
+      fee_absorbed: Array.isArray(o.events) ? o.events[0]?.fee_absorbed === true : o.events?.fee_absorbed === true,
+    }));
 
-    const confirmedOrderIds = (orders || []).map((o: any) => o.id);
+    // Regra oficial (supabase/functions/_shared/financials.ts): Total Bruto, Taxas do Site e
+    // Líquido do Produtor calculados pedido a pedido
+    const totals = summarizeOrders(orders);
+    const byEvent = summarizeOrdersByEvent(orders);
 
-    // Check-ins only from tickets tied to confirmed orders
+    const confirmedOrderIds = orders.map((o) => o.id).filter(Boolean) as string[];
+
+    // Check-ins só de ingressos de pedidos pagos (por evento do ingresso)
     let total_checkins = 0;
+    const checkinsByEvent: Record<string, number> = {};
     if (confirmedOrderIds.length > 0) {
       const { data: tickets, error: ticketsError } = await supabaseAdmin
         .from("tickets")
-        .select("check_in_status, order_id")
+        .select("check_in_status, order_id, event_id")
         .in("order_id", confirmedOrderIds);
 
       console.log("Tickets fetched:", tickets?.length, "Error:", ticketsError);
 
-      total_checkins = (tickets || []).filter(
-        (t: any) => t.check_in_status === "used"
-      ).length;
+      // deno-lint-ignore no-explicit-any
+      for (const t of (tickets || []) as any[]) {
+        if (t.check_in_status !== "used") continue;
+        total_checkins += 1;
+        if (t.event_id) checkinsByEvent[t.event_id] = (checkinsByEvent[t.event_id] || 0) + 1;
+      }
     }
 
     // Fetch events count
@@ -104,13 +110,31 @@ Deno.serve(async (req) => {
 
     console.log("Events fetched:", events?.length, "Error:", eventsError);
 
+    const toPayload = (s: FinancialSummary, checkins: number) => ({
+      orders: s.orders,
+      tickets: s.tickets,
+      tickets_subtotal: s.ticketsSubtotal,
+      platform_fees: s.platformFees,
+      total_bruto: s.grossTotal,
+      producer_net: s.producerNet,
+      checkins,
+    });
+
+    const per_event: Record<string, ReturnType<typeof toPayload>> = {};
+    for (const [eventId, summary] of Object.entries(byEvent)) {
+      per_event[eventId] = toPayload(summary, checkinsByEvent[eventId] || 0);
+    }
+
     const result = {
-      total_revenue,                  // organizer revenue = subtotal only
-      total_fees,                     // platform fees (hidden from organizer payout)
-      net_receivable: total_revenue,  // organizer keeps 100% of subtotal
-      total_tickets,
+      ...toPayload(totals, total_checkins),
+      per_event,
+      total_tickets: totals.tickets,
       total_checkins,
       total_events: events?.length || 0,
+      // Campos antigos (telas que ainda não foram atualizadas)
+      total_revenue: totals.producerNet,
+      total_fees: totals.platformFees,
+      net_receivable: totals.producerNet,
     };
 
     console.log("Dashboard metrics result:", JSON.stringify(result));

@@ -1,3 +1,4 @@
+import { PRODUCTION_ORIGIN } from "@/lib/siteUrls";
 /**
  * Leitura e formatação dos dados da página pós-compra (/purchase-success e /obrigado).
  *
@@ -58,5 +59,5 @@ export const formatBRL = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
 /** URL pública do evento para compartilhar. */
-export const buildEventUrl = (eventId: string, origin: string = window.location.origin) =>
+export const buildEventUrl = (eventId: string, origin: string = PRODUCTION_ORIGIN) =>
   `${origin}/event/${eventId}`;

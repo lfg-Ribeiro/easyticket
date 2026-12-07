@@ -18,7 +18,7 @@ vi.mock("@/components/layout/MainLayout", () => ({
 vi.mock("@/components/checkout/CheckoutPanel", () => ({ CheckoutPanel: () => null }));
 vi.mock("@/components/checkout/CheckoutDrawer", () => ({ CheckoutDrawer: () => null }));
 
-const origin = window.location.origin;
+const origin = "https://www.easyticket.dev.br"; // links públicos: sempre o domínio oficial
 const COVER = "https://cdn.example.com/eventos/festa.jpg";
 
 const eventRow = (overrides: Record<string, unknown> = {}) => ({

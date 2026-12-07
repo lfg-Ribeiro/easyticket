@@ -15,7 +15,6 @@
 
 const SITE_NAME = "EasyTicket";
 const PRODUCTION_ORIGIN = "https://www.easyticket.dev.br";
-const PRODUCTION_HOSTS = ["easyticket.dev.br", "www.easyticket.dev.br"];
 const DEFAULT_TITLE = "EasyTicket — Ingressos digitais para festas, shows e eventos";
 const DEFAULT_DESCRIPTION =
   "Compre ingressos para festas, shows e eventos com checkout rápido via PIX ou cartão e receba seu ingresso digital com QR Code na hora.";
@@ -91,11 +90,12 @@ export function normalizeRefParam(value: unknown): string | null {
   return REF_RE.test(ref) ? ref : null;
 }
 
-/** Em produção (apex ou www) é sempre o www; em previews/dev usa o próprio host. */
-export function getSiteOrigin(host?: string | null, proto = "https"): string {
-  const hostname = (host ?? "").split(":")[0].toLowerCase();
-  if (!hostname || PRODUCTION_HOSTS.includes(hostname)) return PRODUCTION_ORIGIN;
-  return /^[a-z0-9.-]+$/.test(hostname) ? `${proto}://${host}` : PRODUCTION_ORIGIN;
+/**
+ * Origem dos links do card de compartilhamento: SEMPRE o domínio oficial de produção (www),
+ * mesmo quando a função roda num deploy de preview (domínios de preview da Vercel).
+ */
+export function getSiteOrigin(): string {
+  return PRODUCTION_ORIGIN;
 }
 
 /** Só URLs http(s) servem como imagem de compartilhamento (descarta javascript:, data:, etc.). */
@@ -282,11 +282,6 @@ interface ResLike {
   end?: (body?: string) => unknown;
 }
 
-const header = (req: ReqLike, name: string) => {
-  const value = req.headers?.[name];
-  return Array.isArray(value) ? value[0] : value;
-};
-
 export default async function handler(req: ReqLike, res: ResLike): Promise<void> {
   let query = req.query ?? {};
   if (!req.query && req.url) {
@@ -295,7 +290,7 @@ export default async function handler(req: ReqLike, res: ResLike): Promise<void>
 
   const param = normalizeSlugParam(query.slug);
   const ref = normalizeRefParam(query.ref);
-  const origin = getSiteOrigin(header(req, "x-forwarded-host") ?? header(req, "host"), "https");
+  const origin = getSiteOrigin();
 
   const event = param ? await fetchEventForOg(param, readEnv()) : null;
   const html = renderOgHtml(buildOgMeta(event, { origin, param, ref }));

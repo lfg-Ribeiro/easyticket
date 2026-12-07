@@ -106,7 +106,9 @@ export function EventListItem({ event, soldCount, revenue, onEdit, canManage = f
           <span className="text-muted-foreground">
             <span className="font-semibold text-foreground">{soldCount}</span> vendidos
           </span>
-          <span className="font-semibold text-primary">{formattedRevenue}</span>
+          <span className="font-semibold text-primary" title="Líquido do Produtor (sem a taxa do site)">
+            {formattedRevenue} <span className="text-xs font-normal text-muted-foreground">líquido</span>
+          </span>
         </div>
         <BatchManager eventId={event.id} readOnly={!canManage} />
 

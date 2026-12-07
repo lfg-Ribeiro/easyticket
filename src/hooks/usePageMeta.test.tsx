@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_DESCRIPTION, DEFAULT_OG_IMAGE, DEFAULT_TITLE, canonicalHref, meta, metaContent, resetHead } from "@/test/seoHead";
 import { usePageMeta, type PageMeta } from "./usePageMeta";
 
-const origin = window.location.origin;
+const origin = "https://www.easyticket.dev.br"; // links públicos: sempre o domínio oficial
 
 beforeEach(() => {
   resetHead();

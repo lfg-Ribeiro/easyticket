@@ -119,8 +119,10 @@ describe("Painel do organizador — cortesias não distorcem vendas nem receita"
     expect(soldCard).not.toHaveTextContent("30");
     expect(soldCard).not.toHaveTextContent("27");
 
-    const grossLabel = screen.getByText("Total Bruto");
-    expect(grossLabel.closest("div")).toHaveTextContent(/R\$\s*700,00/);
+    // Total Bruto = ingressos (700) + taxas do site (35); Líquido do Produtor = 700
+    expect(await metricCard("Total Bruto")).toHaveTextContent(/R\$\s*735,00/);
+    expect(await metricCard("Taxas do Site")).toHaveTextContent(/R\$\s*35,00/);
+    expect(await metricCard("Líquido do Produtor")).toHaveTextContent(/R\$\s*700,00/);
 
     // vendidos do evento (calculado a partir dos pedidos): 7 — não 7 + 23 cortesias
     await waitFor(() => expect(screen.getByText("vendidos").closest("span")).toHaveTextContent("7 vendidos"));

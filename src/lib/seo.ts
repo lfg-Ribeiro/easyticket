@@ -1,11 +1,11 @@
 import { formatEventDate } from "@/lib/utils";
 import { formatBRL } from "@/lib/purchase";
 import type { PageMeta } from "@/hooks/usePageMeta";
+import { PRODUCTION_ORIGIN } from "@/lib/siteUrls";
 
 export const SITE_NAME = "EasyTicket";
 /** Endereço canônico do site em produção (www). */
-export const PRODUCTION_ORIGIN = "https://www.easyticket.dev.br";
-const PRODUCTION_HOSTS = ["easyticket.dev.br", "www.easyticket.dev.br"];
+export { PRODUCTION_ORIGIN };
 export const DEFAULT_OG_IMAGE_PATH = "/og-image.png";
 
 export const HOME_TITLE = "EasyTicket — Ingressos digitais para festas, shows e eventos";
@@ -20,11 +20,12 @@ export const EVENT_FALLBACK_COVER =
 export const pageTitle = (name: string) => `${name} | ${SITE_NAME}`;
 
 /**
- * Origem usada em canonical/og:url/og:image. Em produção (easyticket.dev.br ou www) é sempre a
- * versão www, para não existirem dois "canônicos"; em dev/preview, a própria origem.
+ * Origem de todos os links públicos (canonical, og:url, og:image, compartilhar, indicação):
+ * SEMPRE o domínio oficial de produção — nunca domínios de preview da Vercel, preview ou localhost, para nenhum
+ * link copiado/compartilhado apontar para um endereço temporário.
  */
-export function getSiteOrigin(loc: Pick<Location, "hostname" | "origin"> = window.location): string {
-  return PRODUCTION_HOSTS.includes(loc.hostname) ? PRODUCTION_ORIGIN : loc.origin;
+export function getSiteOrigin(): string {
+  return PRODUCTION_ORIGIN;
 }
 
 /** Torna absoluta uma URL de imagem/página ("/og-image.png" -> "https://…/og-image.png"). */

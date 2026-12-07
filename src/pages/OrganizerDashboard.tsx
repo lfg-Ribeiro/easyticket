@@ -29,6 +29,14 @@ import {
 } from "@/components/organizer/OrganizerSkeletons";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import {
+  fromMetricsPayload,
+  summarizeOrdersByEvent,
+  totalsFromResponse,
+  type DashboardMetricsResponse,
+  type FinancialOrder,
+  type ScopedSummary,
+} from "@/lib/financials";
 
 interface DBEvent {
   id: string;
@@ -44,9 +52,21 @@ interface DBEvent {
   deleted_at?: string | null;
 }
 
-interface EventStats {
-  [eventId: string]: { sold: number; revenue: number };
-}
+/** Resumo financeiro por evento (chave = id do evento). */
+type EventStats = Record<string, ScopedSummary>;
+
+const EMPTY_SCOPE: ScopedSummary = {
+  orders: 0,
+  tickets: 0,
+  ticketsSubtotal: 0,
+  platformFees: 0,
+  grossTotal: 0,
+  producerNet: 0,
+  checkins: 0,
+};
+
+/** Filtro dos cartões: todos os eventos do painel ou um evento. */
+const ALL_EVENTS = "all";
 
 export default function OrganizerDashboard() {
   usePageMeta({
@@ -84,11 +104,9 @@ export default function OrganizerDashboard() {
   const [listVersion, setListVersion] = useState(0);
   const [myEvents, setMyEvents] = useState<DBEvent[]>([]);
   const [eventStats, setEventStats] = useState<EventStats>({});
-  const [totalSales, setTotalSales] = useState(0);
-  const [totalFees, setTotalFees] = useState(0);
-  const [ticketsSold, setTicketsSold] = useState(0);
-  const [checkIns, setCheckIns] = useState(0);
+  const [totals, setTotals] = useState<ScopedSummary>(EMPTY_SCOPE);
   const [totalEvents, setTotalEvents] = useState(0);
+  const [selectedEventId, setSelectedEventId] = useState<string>(ALL_EVENTS);
   const [loading, setLoading] = useState(true);
 
   const fetchDashboardData = useCallback(async () => {
@@ -107,13 +125,18 @@ export default function OrganizerDashboard() {
         },
       );
 
-      const metrics = await res.json();
+      const metrics = (await res.json()) as DashboardMetricsResponse;
+      let perEventFromServer: EventStats | null = null;
       if (res.ok) {
-        setTotalSales(metrics.total_revenue || 0);
-        setTotalFees(metrics.total_fees || 0);
-        setTicketsSold(metrics.total_tickets || 0);
-        setCheckIns(metrics.total_checkins || 0);
+        // Total Bruto, Taxas do Site e Líquido do Produtor pela regra oficial (servidor, mesmo
+        // cálculo de src/lib/financials.ts) — iguais para Admin e Produtor
+        setTotals(totalsFromResponse(metrics));
         setTotalEvents(metrics.total_events || 0);
+        if (metrics.per_event) {
+          perEventFromServer = Object.fromEntries(
+            Object.entries(metrics.per_event).map(([id, p]) => [id, fromMetricsPayload(p)]),
+          );
+        }
       }
 
       const { data: allEvents } = await supabase
@@ -136,26 +159,24 @@ export default function OrganizerDashboard() {
 
       setMyEvents((events as DBEvent[]) || []);
 
-      if (events && events.length > 0) {
+      if (perEventFromServer) {
+        setEventStats(perEventFromServer);
+      } else if (events && events.length > 0) {
+        // Função ainda na versão antiga: calcula por evento no front, com a mesma regra
         const { data: orders } = await supabase
           .from("orders")
           .select(
-            "event_id, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status",
+            "id, event_id, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status, events(fee_absorbed)",
           )
-          .in("payment_status", ["confirmed", "paid"]);
+          .in("payment_status", ["confirmed", "paid", "approved"]);
 
-        const stats: EventStats = {};
-        (orders || []).forEach((o: any) => {
-          if (!stats[o.event_id]) stats[o.event_id] = { sold: 0, revenue: 0 };
-          stats[o.event_id].sold += o.quantity;
-          const fee = Number(o.platform_fee ?? o.service_fee ?? 0);
-          const sub =
-            o.subtotal != null
-              ? Number(o.subtotal)
-              : Number(o.total_amount) - fee;
-          stats[o.event_id].revenue += sub;
-        });
-        setEventStats(stats);
+        const rows: FinancialOrder[] = ((orders || []) as Array<
+          FinancialOrder & { events?: { fee_absorbed?: boolean | null } | null }
+        >).map((o) => ({ ...o, fee_absorbed: o.events?.fee_absorbed === true }));
+        const byEvent = summarizeOrdersByEvent(rows);
+        setEventStats(
+          Object.fromEntries(Object.entries(byEvent).map(([id, summary]) => [id, { ...summary, checkins: 0 }])),
+        );
       }
     } catch (err) {
       console.error("Dashboard error:", err);
@@ -174,46 +195,60 @@ export default function OrganizerDashboard() {
       currency: "BRL",
     }).format(value);
 
-  const checkInPercent =
-    ticketsSold > 0
-      ? `${Math.round((checkIns / ticketsSold) * 100)}% do total vendido`
-      : "0% do total vendido";
+  // Filtro de evento dos cartões (o evento escolhido precisa estar entre os do painel)
+  const activeEventId =
+    selectedEventId !== ALL_EVENTS && myEvents.some((e) => e.id === selectedEventId)
+      ? selectedEventId
+      : ALL_EVENTS;
+  const scope: ScopedSummary =
+    activeEventId === ALL_EVENTS ? totals : (eventStats[activeEventId] ?? EMPTY_SCOPE);
 
-  const netReceivable = totalSales - totalFees;
+  const checkInPercent =
+    scope.tickets > 0
+      ? `${Math.round((scope.checkins / scope.tickets) * 100)}% do total vendido`
+      : "0% do total vendido";
 
   const metrics = [
     {
       label: "Total Bruto",
-      value: formatCurrency(totalSales),
+      value: formatCurrency(scope.grossTotal),
       icon: DollarSign,
       trend: "",
+      subtitle: "Pago pelos compradores (ingressos + taxas)",
     },
     {
-      label: "Taxas da Plataforma (5%)",
-      value: formatCurrency(totalFees),
+      label: "Taxas do Site",
+      value: formatCurrency(scope.platformFees),
       icon: Percent,
       trend: "",
+      subtitle: "5% (mín. R$ 2,50 por ingresso)",
     },
     {
-      label: "Líquido a Receber",
-      value: formatCurrency(netReceivable),
+      label: "Líquido do Produtor",
+      value: formatCurrency(scope.producerNet),
       icon: Wallet,
       trend: "",
+      subtitle: "Valor dos ingressos, sem a taxa",
     },
     {
       label: "Ingressos Vendidos",
-      value: String(ticketsSold),
+      value: String(scope.tickets),
       icon: TrendingUp,
       trend: "",
     },
     {
       label: "Check-ins Realizados",
-      value: String(checkIns),
+      value: String(scope.checkins),
       icon: UserCheck,
       trend: "",
       subtitle: checkInPercent,
     },
-    { label: "Meus Eventos", value: String(totalEvents), icon: Eye, trend: "" },
+    {
+      label: activeEventId === ALL_EVENTS ? "Meus Eventos" : "Eventos no filtro",
+      value: activeEventId === ALL_EVENTS ? String(totalEvents) : "1",
+      icon: Eye,
+      trend: "",
+    },
   ];
 
   const eventListItems = myEvents.map((e) => ({
@@ -273,6 +308,28 @@ export default function OrganizerDashboard() {
           </div>
         </section>
 
+        {/* Filtro de evento dos cartões financeiros */}
+        {myEvents.length > 1 && (
+          <section className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <label htmlFor="dashboard-event-filter" className="text-sm font-medium text-foreground">
+              Evento
+            </label>
+            <select
+              id="dashboard-event-filter"
+              value={activeEventId}
+              onChange={(e) => setSelectedEventId(e.target.value)}
+              className="h-10 w-full sm:w-80 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value={ALL_EVENTS}>Todos os eventos</option>
+              {myEvents.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.title}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
+
         {/* Metric Cards */}
         <section
           className="grid grid-cols-2 lg:grid-cols-3 gap-4"
@@ -323,8 +380,8 @@ export default function OrganizerDashboard() {
                   onEdit={setEditingEventId}
                   canManage={canManageEvents}
                   event={event}
-                  soldCount={eventStats[event.id]?.sold || 0}
-                  revenue={eventStats[event.id]?.revenue || 0}
+                  soldCount={eventStats[event.id]?.tickets || 0}
+                  revenue={eventStats[event.id]?.producerNet || 0}
                 />
               ))}
             </div>

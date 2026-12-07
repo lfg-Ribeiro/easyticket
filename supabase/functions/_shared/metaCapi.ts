@@ -1,6 +1,8 @@
 // Meta Conversions API (CAPI) helper. Never throws: Meta instability must not block ticket confirmation.
 // deno-lint-ignore-file no-explicit-any
 
+import { eventPageUrl } from "./siteUrls.ts";
+
 const GRAPH_URL = "https://graph.facebook.com/v21.0";
 
 async function sha256(value: string): Promise<string> {
@@ -74,7 +76,7 @@ export async function sendMetaPurchase(supabaseAdmin: any, orderId: string): Pro
         event_time: Math.floor(Date.now() / 1000),
         event_id: order.id,
         action_source: "website",
-        event_source_url: `https://www.easyticket.dev.br/event/${event.id}`,
+        event_source_url: eventPageUrl(event.id),
         user_data,
         custom_data: {
           currency: "BRL",

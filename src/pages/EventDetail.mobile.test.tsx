@@ -110,7 +110,7 @@ describe("EventDetail — barra fixa de compra (mobile)", () => {
 
     fireEvent.click(share);
     // o link compartilhado é o caminho limpo do evento (slug ou id), sem ?ref= nem outros parâmetros
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/event/e1`));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`https://www.easyticket.dev.br/event/e1`));
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Link do evento copiado!" }));
   });
 });

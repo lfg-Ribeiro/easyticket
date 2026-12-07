@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useRef, ReactNode } fro
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { getOrganizerPermissions, MASTER_ADMIN_EMAIL } from "@/lib/permissions";
+import { SITE_HOME_URL } from "@/lib/siteUrls";
 
 export { MASTER_ADMIN_EMAIL };
 
@@ -96,7 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signUp = async (email: string, password: string, fullName: string, cpf?: string, phone?: string) => {
-    const redirectUrl = "https://www.easyticket.dev.br/";
+    const redirectUrl = SITE_HOME_URL;
     const { error } = await supabase.auth.signUp({
       email,
       password,

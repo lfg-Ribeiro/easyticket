@@ -1,3 +1,4 @@
+import { PRODUCTION_ORIGIN } from "@/lib/siteUrls";
 /**
  * Rastreamento de indicações (?ref=) — Roadmap 3.3.
  *
@@ -41,7 +42,7 @@ export const suggestRefCode = normalizeRefCode;
 export const buildReferralLink = (
   eventId: string,
   refCode: string,
-  origin: string = window.location.origin,
+  origin: string = PRODUCTION_ORIGIN,
 ) => `${origin}/event/${eventId}?ref=${encodeURIComponent(refCode)}`;
 
 /** `?ref=` tem prioridade; `?utm_source=` só vale quando `ref` está ausente (ou vazio/inválido). */

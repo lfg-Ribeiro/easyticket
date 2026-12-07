@@ -150,7 +150,7 @@ describe("PurchaseSuccess", () => {
       renderPage(FULL_QUERY);
 
       fireEvent.click(await screen.findByRole("button", { name: /compartilhar evento/i }));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/event/e1`));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(`https://www.easyticket.dev.br/event/e1`));
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Link do evento copiado!" }));
     });
 
@@ -164,7 +164,7 @@ describe("PurchaseSuccess", () => {
       fireEvent.click(await screen.findByRole("button", { name: /compartilhar evento/i }));
       await waitFor(() =>
         expect(share).toHaveBeenCalledWith(
-          expect.objectContaining({ title: "Festa Universitária", url: `${window.location.origin}/event/e1` }),
+          expect.objectContaining({ title: "Festa Universitária", url: `https://www.easyticket.dev.br/event/e1` }),
         ),
       );
       expect(writeText).not.toHaveBeenCalled();

@@ -23,13 +23,9 @@ describe("helpers de URL", () => {
     expect(pageTitle("Meus Ingressos")).toBe("Meus Ingressos | EasyTicket");
   });
 
-  it("em produção (apex ou www) o canônico é sempre www; fora dela, a própria origem", () => {
-    expect(getSiteOrigin({ hostname: "easyticket.dev.br", origin: "https://easyticket.dev.br" })).toBe(origin);
-    expect(getSiteOrigin({ hostname: "www.easyticket.dev.br", origin: "https://www.easyticket.dev.br" })).toBe(origin);
-    expect(getSiteOrigin({ hostname: "localhost", origin: "http://localhost:8080" })).toBe("http://localhost:8080");
-    expect(getSiteOrigin({ hostname: "preview-abc.lovable.app", origin: "https://preview-abc.lovable.app" })).toBe(
-      "https://preview-abc.lovable.app",
-    );
+  it("links públicos usam sempre o domínio oficial (nunca preview/vercel.app/localhost)", () => {
+    expect(getSiteOrigin()).toBe("https://www.easyticket.dev.br");
+    expect(origin).toBe("https://www.easyticket.dev.br");
   });
 
   it("absoluteUrl resolve caminhos e mantém URLs absolutas", () => {

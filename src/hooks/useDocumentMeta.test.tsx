@@ -23,7 +23,7 @@ describe("useDocumentMeta — JSON-LD", () => {
       useDocumentMeta({ title: "Show | EasyTicket", url: "/event/show", jsonLd: { "@type": "Event", name: "Show" } }),
     );
     expect(document.title).toBe("Show | EasyTicket");
-    expect(canonicalHref()).toBe(`${window.location.origin}/event/show`);
+    expect(canonicalHref()).toBe(`https://www.easyticket.dev.br/event/show`);
     expect(pageScripts()).toHaveLength(1);
     expect(JSON.parse(pageScripts()[0].textContent!)).toEqual({ "@type": "Event", name: "Show" });
 
