@@ -229,3 +229,28 @@ describe("EditEventForm – validação inline", () => {
     expect(byId("edit-batch-b1-price")).toBeInTheDocument();
   });
 });
+
+describe("Modais de criar/editar evento — tamanho confortável", () => {
+  const expectWideDialog = (dialog: HTMLElement) => {
+    expect(dialog).toHaveClass("w-[95vw]", "max-w-3xl", "lg:max-w-4xl", "max-h-[90dvh]", "overflow-x-hidden");
+    // o limite antigo (max-w-lg da base / sm:max-w-lg) não pode sobrar na className final
+    expect(dialog.className).not.toMatch(/(^|\s)(sm:)?max-w-lg(\s|$)/);
+    expect(dialog.className).not.toMatch(/(^|\s)w-full(\s|$)/);
+  };
+
+  it("criar evento: 95vw no celular, max-w-3xl / lg:max-w-4xl, rolagem vertical e espaçamento p-6 gap-5", () => {
+    render(<CreateEventForm open onOpenChange={() => {}} />);
+    const dialog = screen.getByRole("dialog");
+    expectWideDialog(dialog);
+    expect(dialog).toHaveClass("overflow-y-auto", "p-6", "gap-5");
+  });
+
+  it("editar evento: mesmo tamanho, cabeçalho/rodapé fixos e corpo com rolagem própria", async () => {
+    render(<EditEventForm eventId="e1" open onOpenChange={() => {}} />);
+    await waitFor(() => expect(byId("edit-title")).toHaveValue("Festa"));
+    const dialog = screen.getByRole("dialog");
+    expectWideDialog(dialog);
+    expect(dialog).toHaveClass("flex", "flex-col");
+    expect(byId("edit-title").closest(".overflow-y-auto")).toHaveClass("overflow-x-hidden", "px-6");
+  });
+});

@@ -378,7 +378,11 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent ref={contentRef} className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        ref={contentRef}
+        data-testid="create-event-dialog"
+        className="w-[95vw] max-w-3xl lg:max-w-4xl max-h-[90dvh] overflow-y-auto overflow-x-hidden p-6 gap-5"
+      >
         <DialogHeader>
           <DialogTitle className="text-xl font-bold">Criar Novo Evento</DialogTitle>
         </DialogHeader>

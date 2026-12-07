@@ -23,7 +23,7 @@ describe("MobilePurchaseBar", () => {
     const bar = screen.getByTestId("mobile-purchase-bar");
     expect(bar).toHaveClass("fixed", "md:hidden", "z-40", "h-20");
     // MobileNav: 4rem + max(1rem, safe-area). A barra encosta exatamente no topo dela.
-    expect(bar).toHaveClass("bottom-[calc(4rem+max(1rem,env(safe-area-inset-bottom)))]");
+    expect(bar).toHaveClass("bottom-[calc(4rem+env(safe-area-inset-bottom))]");
     expect(bar.className).not.toMatch(/z-50/);
   });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MobilePurchaseBar } from "@/components/events/MobilePurchaseBar";
 import { FloatingWhatsApp } from "./FloatingWhatsApp";
 
-const NAV = "4rem+max(1rem,env(safe-area-inset-bottom))"; // altura da MobileNav
+const NAV = "4rem+env(safe-area-inset-bottom)"; // altura da MobileNav
 const renderAt = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>

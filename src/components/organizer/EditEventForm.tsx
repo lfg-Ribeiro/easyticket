@@ -567,7 +567,11 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent ref={contentRef} className="sm:max-w-lg max-h-[85dvh] flex flex-col p-0 gap-0">
+        <DialogContent
+          ref={contentRef}
+          data-testid="edit-event-dialog"
+          className="w-[95vw] max-w-3xl lg:max-w-4xl max-h-[90dvh] flex flex-col overflow-x-hidden p-0 gap-0"
+        >
           <DialogHeader className="px-6 pt-6 pb-4 border-b border-border">
             <DialogTitle className="text-xl font-bold">Editar Evento</DialogTitle>
           </DialogHeader>
@@ -575,7 +579,7 @@ export function EditEventForm({ eventId, open, onOpenChange, onSaved }: EditEven
           {loading ? (
             <EditEventFormSkeleton />
           ) : (
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden px-6 py-5 space-y-6">
               {/* Status */}
               <div className="flex items-center justify-between rounded-xl bg-secondary/60 px-4 py-3">
                 <div>

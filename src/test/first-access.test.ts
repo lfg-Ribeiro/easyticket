@@ -7,6 +7,7 @@ import {
   renderAccountAccessBlock,
   type GuestAccountAdmin,
 } from "../../supabase/functions/_shared/firstAccess";
+import * as sharedUrls from "../../supabase/functions/_shared/siteUrls";
 
 type CreateUserInput = Parameters<GuestAccountAdmin["auth"]["admin"]["createUser"]>[0];
 
@@ -101,6 +102,9 @@ describe("URLs oficiais nos e-mails", () => {
 
   it("boas-vindas não gera recovery link; recuperação voluntária continua no domínio oficial", () => {
     expect(read("send-welcome-email")).not.toContain("generateLink");
-    expect(read("send-password-reset")).toContain('redirectTo: "https://www.easyticket.dev.br/update-password"');
+    // o destino vem da constante compartilhada (supabase/functions/_shared/siteUrls.ts)
+    expect(read("send-password-reset")).toMatch(/redirectTo:\s*UPDATE_PASSWORD_URL/);
+    expect(read("send-password-reset")).toContain('from "../_shared/siteUrls.ts"');
+    expect(sharedUrls.UPDATE_PASSWORD_URL).toBe("https://www.easyticket.dev.br/update-password");
   });
 });

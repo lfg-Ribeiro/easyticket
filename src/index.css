@@ -110,8 +110,11 @@
     @apply border-border;
   }
 
+  /* Celular: sem rolagem horizontal. O corte fica no <body> (o html segue "visible", então o
+     valor do body vai para a viewport) e não em wrappers — assim nenhum ancestral da MobileNav
+     vira contêiner de rolagem e o "position: fixed" continua preso à viewport. */
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-sans antialiased max-md:overflow-x-hidden;
     font-family: 'Inter', system-ui, sans-serif;
   }
 

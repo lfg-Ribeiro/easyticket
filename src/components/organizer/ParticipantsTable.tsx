@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +8,8 @@ import { ParticipantsTableSkeleton } from "@/components/organizer/OrganizerSkele
 import { excludeCourtesies } from "@/lib/courtesy";
 import { sectorBadgeLabel } from "@/lib/sectors";
 import { comboLabel } from "@/lib/combos";
+import { toast } from "@/hooks/use-toast";
+import { exportParticipantsPdf, exportParticipantsXlsx } from "@/lib/participantsExport";
 
 interface Participant {
   id: string;
@@ -20,8 +23,11 @@ interface Participant {
 }
 
 interface ParticipantsTableProps {
-  events?: { id: string; title: string }[];
+  /** slug (opcional) entra no nome do arquivo exportado. */
+  events?: { id: string; title: string; slug?: string | null }[];
 }
+
+type ExportFormat = "xlsx" | "pdf";
 
 export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -29,6 +35,7 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
   const [search, setSearch] = useState("");
   const [selectedEventId, setSelectedEventId] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const itemsPerPage = 10;
 
   useEffect(() => {
@@ -76,7 +83,8 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
               : batchId
                 ? batchMap.get(batchId) || "Ingresso"
                 : "Ingresso",
-            status: t.status === "used" ? "Utilizado" : "Confirmado",
+            // check-in feito no scanner (tickets.check_in_status)
+            status: t.check_in_status === "used" || t.status === "used" ? "Utilizado" : "Confirmado",
             date: new Date(t.created_at).toLocaleDateString("pt-BR"),
           };
         });
@@ -113,8 +121,42 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
     return filteredParticipants.slice(start, start + itemsPerPage);
   }, [filteredParticipants, currentPage]);
 
+  // Exporta exatamente o que está filtrado (busca + evento, todas as páginas).
+  const handleExport = async (format: ExportFormat) => {
+    if (filteredParticipants.length === 0 || exporting) return;
+    setExporting(format);
+    try {
+      const selectedEvent =
+        selectedEventId === "all" ? null : events.find((ev) => ev.id === selectedEventId) ?? null;
+      const meta = {
+        event: selectedEvent ? { slug: selectedEvent.slug, title: selectedEvent.title } : null,
+        search,
+      };
+      const fileName =
+        format === "xlsx"
+          ? await exportParticipantsXlsx(filteredParticipants, meta)
+          : await exportParticipantsPdf(filteredParticipants, meta);
+      toast({
+        title: format === "xlsx" ? "Planilha exportada" : "PDF exportado",
+        description: `${filteredParticipants.length} participante${filteredParticipants.length !== 1 ? "s" : ""} em ${fileName}`,
+      });
+    } catch (err) {
+      console.error("Erro ao exportar participantes:", err);
+      toast({
+        title: "Não foi possível exportar",
+        description: "Tente novamente em instantes.",
+        variant: "destructive",
+      });
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const noRows = loading || filteredParticipants.length === 0;
+  const exportHint = noRows ? "Nenhum participante para exportar com os filtros atuais" : undefined;
+
   return (
-    <div className="bg-card rounded-2xl border border-border p-6 space-y-4">
+    <div className="bg-card rounded-2xl border border-border p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-bold text-foreground">Participantes</h2>
 
@@ -127,7 +169,7 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
               setSearch(e.target.value);
               setCurrentPage(1);
             }}
-            className="max-w-xs"
+            className="w-full sm:max-w-xs"
           />
 
           {/* Filtro Rápido por Evento */}
@@ -147,6 +189,44 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
               </option>
             ))}
           </select>
+
+          {/* Exportação (todas as páginas do filtro atual) */}
+          <div className="flex gap-2" title={exportHint}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[40px]"
+              disabled={noRows || exporting !== null}
+              aria-disabled={noRows || exporting !== null}
+              title={exportHint ?? "Baixar a lista filtrada em Excel (.xlsx)"}
+              onClick={() => handleExport("xlsx")}
+            >
+              {exporting === "xlsx" ? (
+                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileSpreadsheet className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              )}
+              Exportar Excel
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-[40px]"
+              disabled={noRows || exporting !== null}
+              aria-disabled={noRows || exporting !== null}
+              title={exportHint ?? "Baixar a lista filtrada em PDF"}
+              onClick={() => handleExport("pdf")}
+            >
+              {exporting === "pdf" ? (
+                <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <FileText className="w-4 h-4 mr-1.5" aria-hidden="true" />
+              )}
+              Exportar PDF
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -160,7 +240,7 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
                 <th className="py-3 px-4 font-medium">Nome</th>
                 <th className="py-3 px-4 font-medium">E-mail</th>
                 <th className="py-3 px-4 font-medium">Evento</th>
-                <th className="py-3 px-4 font-medium">Ingresso</th>
+                <th className="py-3 px-4 font-medium">Ingresso / Setor</th>
                 <th className="py-3 px-4 font-medium">Status</th>
                 <th className="py-3 px-4 font-medium">Data</th>
               </tr>
@@ -205,7 +285,7 @@ export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
             Mostrando página {currentPage} de {totalPages} (
             {filteredParticipants.length} no total)
           </p>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <Button
               variant="outline"
               size="sm"

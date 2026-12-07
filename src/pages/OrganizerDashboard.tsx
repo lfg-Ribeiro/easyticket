@@ -9,6 +9,8 @@ import {
   QrCode,
   Percent,
   Wallet,
+  ShieldCheck,
+  UserPlus,
 } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -308,6 +310,51 @@ export default function OrganizerDashboard() {
           </div>
         </section>
 
+        {/* Ações Rápidas — celular em retrato. Substituem os antigos FABs flutuantes (que
+            disputavam o canto inferior com o WhatsApp). Produtor (somente leitura) não vê nada. */}
+        {canManageEvents && (
+          <div
+            role="group"
+            aria-label="Ações rápidas"
+            data-testid="quick-actions"
+            className="grid grid-cols-2 gap-2.5 md:hidden"
+          >
+            <Button
+              variant="outline"
+              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
+              onClick={() => navigate("/admin/usuarios")}
+            >
+              <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Gestão de Acessos
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
+              disabled={seeding}
+              onClick={seedValidators}
+            >
+              <UserPlus className="h-5 w-5 shrink-0" aria-hidden="true" />
+              {seeding ? "Criando..." : "Gerar Validadores"}
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
+              onClick={() => navigate("/organizer/scan")}
+            >
+              <QrCode className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Scanner
+            </Button>
+            <Button
+              variant="gradient"
+              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Criar Evento
+            </Button>
+          </div>
+        )}
+
         {/* Filtro de evento dos cartões financeiros */}
         {myEvents.length > 1 && (
           <section className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
@@ -401,28 +448,6 @@ export default function OrganizerDashboard() {
             </div>
           )}
         </section>
-
-        {/* Mobile FABs */}
-        {canManageEvents && (
-          <div className="fixed bottom-20 right-4 flex flex-col gap-3 md:hidden z-40">
-            <Button
-              variant="outline"
-              size="icon"
-              className="w-12 h-12 rounded-full shadow-elevated bg-background"
-              onClick={() => navigate("/organizer/scan")}
-            >
-              <QrCode className="h-5 w-5" />
-            </Button>
-            <Button
-              variant="gradient"
-              size="icon"
-              className="w-14 h-14 rounded-full shadow-elevated"
-              onClick={() => setCreateOpen(true)}
-            >
-              <Plus className="h-6 w-6" />
-            </Button>
-          </div>
-        )}
 
         {canManageEvents && (
           <>

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as shared from "../../supabase/functions/_shared/siteUrls";
+import * as firstAccess from "../../supabase/functions/_shared/firstAccess";
 import { AUTH_URL, PRODUCTION_ORIGIN, TICKETS_URL } from "@/lib/siteUrls";
 import { buildReferralLink } from "@/lib/referral";
 import { buildEventUrl } from "@/lib/purchase";
@@ -46,12 +47,28 @@ describe("links oficiais (nada de vercel.app / origem dinâmica)", () => {
     expect(buildEventUrl("festa")).toBe("https://www.easyticket.dev.br/event/festa");
   });
 
+  // Os e-mails de confirmação trazem o bloco de acesso à conta (renderAccountAccessBlock, que
+  // linka para /auth no domínio oficial) e só linkam URLs absolutas do domínio oficial.
   it.each(["asaas-webhook", "check-payment-status", "create-card-payment"])(
-    "%s: e-mail de confirmação tem botão para /tickets e link para /auth",
+    "%s: e-mail de confirmação usa o bloco de acesso e só linka o domínio oficial",
     (fn) => {
       const src = fs.readFileSync(path.join(root, `supabase/functions/${fn}/index.ts`), "utf8");
-      expect(src).toMatch(/href="\$\{TICKETS_URL\}"/);
-      expect(src).toMatch(/AUTH_URL/);
+      expect(src).toContain("renderAccountAccessBlock(");
+      const absoluteHrefs = [...src.matchAll(/href="(https?:\/\/[^"]+)"/g)].map((m) => m[1]);
+      expect(absoluteHrefs.filter((href) => !href.startsWith(`${PRODUCTION_ORIGIN}/`))).toEqual([]);
     },
   );
+
+  it.each(["check-payment-status", "create-card-payment"])("%s: botão do e-mail leva a /tickets", (fn) => {
+    const src = fs.readFileSync(path.join(root, `supabase/functions/${fn}/index.ts`), "utf8");
+    expect(src).toMatch(/href="(\$\{TICKETS_URL\}|https:\/\/www\.easyticket\.dev\.br\/tickets)"/);
+  });
+
+  it("bloco de acesso à conta aponta para /auth no domínio oficial", () => {
+    expect(firstAccess.AUTH_URL).toBe(shared.AUTH_URL);
+    expect(firstAccess.TICKETS_URL).toBe(shared.TICKETS_URL);
+    expect(firstAccess.renderAccountAccessBlock({ isNewUser: false, tempPassword: null })).toContain(
+      `href="${shared.AUTH_URL}"`,
+    );
+  });
 });

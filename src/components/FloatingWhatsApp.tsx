@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { COMPANY_INFO } from "@/lib/contactInfo";
 
 const ABOVE_MOBILE_NAV =
-  "bottom-[calc(4rem+max(1rem,env(safe-area-inset-bottom))+0.75rem)]";
+  "bottom-[calc(4rem+env(safe-area-inset-bottom)+0.75rem)]";
 
 export const FloatingWhatsApp: React.FC = () => {
   const { pathname } = useLocation();
@@ -21,7 +21,7 @@ export const FloatingWhatsApp: React.FC = () => {
         "group fixed z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg shadow-black/25 ring-1 ring-black/5 transition-all duration-300 hover:-translate-y-0.5 hover:scale-110 hover:bg-[#1ebe5b] hover:shadow-xl hover:shadow-[#25D366]/40 focus:outline-none focus-visible:ring-4 focus-visible:ring-[#25D366]/50 active:scale-95",
         "md:bottom-6 md:right-6 md:left-auto",
         isEventPage
-          ? "bottom-[calc(4rem+max(1rem,env(safe-area-inset-bottom))+5rem+0.75rem)] right-4"
+          ? "bottom-[calc(4rem+env(safe-area-inset-bottom)+5rem+0.75rem)] right-4"
           : isOrganizerPage
             ? `${ABOVE_MOBILE_NAV} left-4`
             : `${ABOVE_MOBILE_NAV} right-4`,

@@ -120,7 +120,7 @@ export function EventDetailSkeleton() {
       {/* Barra fixa "Comprar agora" (mobile) */}
       <div
         aria-hidden="true"
-        className="fixed bottom-[calc(4rem+max(1rem,env(safe-area-inset-bottom)))] left-0 right-0 z-40 flex h-20 items-center border-t border-border bg-background/95 px-4 backdrop-blur-lg md:hidden"
+        className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-0 right-0 z-40 flex h-20 items-center border-t border-border bg-background/95 px-4 backdrop-blur-lg md:hidden"
       >
         <div className="flex w-full items-center justify-between">
           <div className="space-y-1.5">

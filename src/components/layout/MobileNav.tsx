@@ -20,8 +20,15 @@ export function MobileNav() {
     return items;
   }, [canAccessOrganizer]);
 
+  // Ancorada no rodapé da viewport: nenhum ancestral pode ter transform/filter/perspective
+  // (criariam um novo bloco de contenção para o "fixed"). z-40 fica abaixo de modais/drawers (z-50).
+  // A altura total é 4rem + safe-area: MobilePurchaseBar e FloatingWhatsApp usam a mesma conta.
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/95 backdrop-blur-lg pb-safe md:hidden">
+    <nav
+      aria-label="Navegação principal"
+      data-testid="mobile-nav"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom)] md:hidden"
+    >
       <div className="flex items-center justify-around h-16">
         {navItems.map((item) => {
           const isActive = location.pathname === item.to || 
