@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   BrowserRouter,
   Routes,
@@ -14,6 +14,7 @@ import { ProtectedOrganizerRoute } from "@/components/organizer/ProtectedOrganiz
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
 import { CookieBanner } from "@/components/CookieBanner";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
+import { queryClient } from "@/lib/queryClient";
 import Index from "./pages/Index";
 import Events from "./pages/Events";
 import EventDetail from "./pages/EventDetail";
@@ -30,8 +31,6 @@ import TermsOfUse from "./pages/TermsOfUse";
 import Validator from "./pages/Validator";
 import AdminUsers from "./pages/AdminUsers";
 import NotFound from "./pages/NotFound";
-
-const queryClient = new QueryClient();
 
 const AppContent = () => {
   const location = useLocation();

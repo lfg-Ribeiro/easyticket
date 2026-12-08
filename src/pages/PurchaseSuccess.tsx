@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Check, Home, Loader2, MapPin, Share2 } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { OfflineTip } from "@/components/tickets/OfflineTip";
@@ -17,6 +18,7 @@ import { buildEventUrl, formatOrderRef, readPurchaseParams } from "@/lib/purchas
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
 import { trackPurchase } from "@/lib/analytics";
+import { invalidatePurchaseData } from "@/lib/queryClient";
 
 const FALLBACK_COVER = "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=800&h=500&fit=crop";
 const TICKET_FETCH_DELAY_MS = 1500;
@@ -192,6 +194,13 @@ export default function PurchaseSuccess() {
   }, [paymentId, orderId, paymentStatus]);
 
   const confirmed = paymentStatus === "confirmed";
+
+  // Compra confirmada: estoque/preço da vitrine e do evento, "Meus Ingressos" e o painel saem
+  // do cache e recarregam na próxima visita (sem mostrar dados de antes da compra).
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (confirmed) invalidatePurchaseData(queryClient);
+  }, [confirmed, queryClient]);
 
   // GA4 (só com consentimento de cookies): compra confirmada, uma vez por pedido
   useEffect(() => {

@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { TicketCard } from "@/components/tickets/TicketCard";
 import { TicketDetailModal } from "@/components/tickets/TicketDetailModal";
@@ -9,6 +10,73 @@ import type { Ticket as TicketType } from "@/types/event";
 import { MyTicketsSkeleton } from "@/components/tickets/TicketCardSkeleton";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { queryKeys } from "@/lib/queryClient";
+
+const NO_TICKETS: TicketType[] = [];
+
+/** Ingressos do usuário (pagos, cortesias e transferidos), do mais novo para o mais antigo. */
+async function fetchMyTickets(userId: string): Promise<TicketType[]> {
+  const { data, error } = await supabase
+    .from("tickets")
+    .select(
+      `
+        id, qr_code, check_in_status, holder_name, created_at, is_complimentary, sector_name, combo_title, partner_instructions,
+        order:orders!tickets_order_id_fkey (quantity, total_amount, payment_status),
+        event:events!tickets_event_id_fkey (
+          id, title, description, event_date, event_time,
+          location, venue, cover_image_url, category
+        )
+      `,
+    )
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+
+  // Falha na consulta não vira "Nenhum ingresso" no cache: a consulta falha e é refeita
+  if (error) throw error;
+
+  // Filter out tickets with pending/expired payments
+  // Note: transferred tickets may have null order (RLS) — treat as valid.
+  // Cortesias não têm pedido (order_id nulo) e também são sempre válidas.
+  const paidData = (data ?? []).filter((t: any) => {
+    const paymentStatus = t.order?.payment_status;
+    if (!t.order) return true; // cortesia ou ingresso transferido, pedido não visível
+    return paymentStatus === "confirmed" || paymentStatus === "paid";
+  });
+  return paidData.map((t: any) => ({
+    id: t.id,
+    eventId: t.event?.id || "",
+    event: {
+      id: t.event?.id || "",
+      title: t.event?.title || "",
+      description: t.event?.description || "",
+      date: t.event?.event_date || "",
+      time: t.event?.event_time || "",
+      location: t.event?.location || "",
+      venue: t.event?.venue || "",
+      image:
+        t.event?.cover_image_url ||
+        "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=800&h=500&fit=crop",
+      price: 0,
+      category: t.event?.category || "",
+      availableTickets: 0,
+      organizer: "",
+    },
+    quantity: t.order?.quantity || 1,
+    totalPrice: t.order?.total_amount || 0,
+    purchaseDate: t.created_at,
+    qrCode: t.qr_code,
+    isComplimentary: t.is_complimentary === true,
+    sectorName: t.sector_name || undefined,
+    comboTitle: t.combo_title || undefined,
+    partnerInstructions: t.partner_instructions || undefined,
+    status:
+      t.check_in_status === "valid"
+        ? ("valid" as const)
+        : t.check_in_status === "used"
+          ? ("used" as const)
+          : ("expired" as const),
+  }));
+}
 
 export default function MyTickets() {
   usePageMeta({
@@ -18,8 +86,6 @@ export default function MyTickets() {
   });
 
   const { user, loading: authLoading } = useAuth();
-  const [tickets, setTickets] = useState<TicketType[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedTicket, setSelectedTicket] = useState<TicketType | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -28,86 +94,19 @@ export default function MyTickets() {
     setModalOpen(true);
   };
 
-  const fetchTickets = useCallback(async () => {
-    if (!user?.email) {
-      console.log("[MyTickets] No user email, skipping fetch");
-      setLoading(false);
-      return;
-    }
+  const queryClient = useQueryClient();
+  // Aguarda a sessão ser resolvida (sem isso a tela piscava "Nenhum ingresso" antes da consulta
+  // real). Com cache: voltar para "Meus Ingressos" mostra os ingressos na hora, sem esqueleto.
+  const enabled = !authLoading && !!user?.email;
+  const { data: tickets = NO_TICKETS, isLoading } = useQuery({
+    queryKey: queryKeys.tickets(user?.id),
+    queryFn: () => fetchMyTickets(user!.id),
+    enabled,
+  });
+  const loading = authLoading || isLoading;
 
-    console.log("[MyTickets] Fetching tickets for user:", user.id);
-
-    const { data, error } = await supabase
-      .from("tickets")
-      .select(
-        `
-          id, qr_code, check_in_status, holder_name, created_at, is_complimentary, sector_name, combo_title, partner_instructions,
-          order:orders!tickets_order_id_fkey (quantity, total_amount, payment_status),
-          event:events!tickets_event_id_fkey (
-            id, title, description, event_date, event_time,
-            location, venue, cover_image_url, category
-          )
-        `,
-      )
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    console.log("[MyTickets] Query result:", { count: data?.length, error });
-
-    if (data) {
-      // Filter out tickets with pending/expired payments
-      // Note: transferred tickets may have null order (RLS) — treat as valid.
-      // Cortesias não têm pedido (order_id nulo) e também são sempre válidas.
-      const paidData = data.filter((t: any) => {
-        const paymentStatus = t.order?.payment_status;
-        if (!t.order) return true; // cortesia ou ingresso transferido, pedido não visível
-        return paymentStatus === "confirmed" || paymentStatus === "paid";
-      });
-      const mapped: TicketType[] = paidData.map((t: any) => ({
-        id: t.id,
-        eventId: t.event?.id || "",
-        event: {
-          id: t.event?.id || "",
-          title: t.event?.title || "",
-          description: t.event?.description || "",
-          date: t.event?.event_date || "",
-          time: t.event?.event_time || "",
-          location: t.event?.location || "",
-          venue: t.event?.venue || "",
-          image:
-            t.event?.cover_image_url ||
-            "https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=800&h=500&fit=crop",
-          price: 0,
-          category: t.event?.category || "",
-          availableTickets: 0,
-          organizer: "",
-        },
-        quantity: t.order?.quantity || 1,
-        totalPrice: t.order?.total_amount || 0,
-        purchaseDate: t.created_at,
-        qrCode: t.qr_code,
-        isComplimentary: t.is_complimentary === true,
-        sectorName: t.sector_name || undefined,
-        comboTitle: t.combo_title || undefined,
-        partnerInstructions: t.partner_instructions || undefined,
-        status:
-          t.check_in_status === "valid"
-            ? ("valid" as const)
-            : t.check_in_status === "used"
-              ? ("used" as const)
-              : ("expired" as const),
-      }));
-      setTickets(mapped);
-    }
-    setLoading(false);
-  }, [user]);
-
-  useEffect(() => {
-    // Aguarda a sessão ser resolvida: sem isso, a busca roda com user = null,
-    // encerra o loading e a tela pisca "Nenhum ingresso" antes da consulta real.
-    if (authLoading) return;
-    fetchTickets();
-  }, [authLoading, fetchTickets]);
+  // Transferência: o ingresso sai da lista na hora (recarrega em segundo plano)
+  const handleTransferred = () => queryClient.invalidateQueries({ queryKey: queryKeys.ticketsAll });
 
   const validTickets = tickets.filter((t) => t.status === "valid");
   const pastTickets = tickets.filter((t) => t.status !== "valid");
@@ -124,7 +123,7 @@ export default function MyTickets() {
           </p>
         </section>
 
-        {authLoading || loading ? (
+        {loading ? (
           <MyTicketsSkeleton />
         ) : tickets.length > 0 ? (
           <div className="space-y-8">
@@ -204,7 +203,7 @@ export default function MyTickets() {
         ticket={selectedTicket}
         open={modalOpen}
         onOpenChange={setModalOpen}
-        onTransferred={fetchTickets}
+        onTransferred={handleTransferred}
       />
     </MainLayout>
   );

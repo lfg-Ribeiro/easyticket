@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -39,6 +40,7 @@ import {
   type FinancialOrder,
   type ScopedSummary,
 } from "@/lib/financials";
+import { invalidateEventData, queryKeys } from "@/lib/queryClient";
 
 interface DBEvent {
   id: string;
@@ -69,6 +71,99 @@ const EMPTY_SCOPE: ScopedSummary = {
 
 /** Filtro dos cartões: todos os eventos do painel ou um evento. */
 const ALL_EVENTS = "all";
+
+interface DashboardData {
+  totals: ScopedSummary;
+  totalEvents: number;
+  events: DBEvent[];
+  eventStats: EventStats;
+}
+
+const NO_EVENTS: DBEvent[] = [];
+const NO_STATS: EventStats = {};
+
+/**
+ * Métricas oficiais (Edge Function get-dashboard-metrics, mesma regra de src/lib/financials.ts)
+ * + eventos que a conta enxerga (admin/master: todos; produtor: os seus e os vinculados).
+ */
+async function fetchDashboard({
+  accessToken,
+  userId,
+  canManageEvents,
+}: {
+  accessToken: string;
+  userId: string | null;
+  canManageEvents: boolean;
+}): Promise<DashboardData> {
+  let totals = EMPTY_SCOPE;
+  let totalEvents = 0;
+  let perEventFromServer: EventStats | null = null;
+  let events: DBEvent[] = [];
+  let eventStats: EventStats = {};
+
+  try {
+    const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-dashboard-metrics`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+      },
+    });
+
+    const metrics = (await res.json()) as DashboardMetricsResponse;
+    if (res.ok) {
+      // Total Bruto, Taxas do Site e Líquido do Produtor pela regra oficial (servidor, mesmo
+      // cálculo de src/lib/financials.ts) — iguais para Admin e Produtor
+      totals = totalsFromResponse(metrics);
+      totalEvents = metrics.total_events || 0;
+      if (metrics.per_event) {
+        perEventFromServer = Object.fromEntries(
+          Object.entries(metrics.per_event).map(([id, p]) => [id, fromMetricsPayload(p)]),
+        );
+      }
+    }
+
+    const { data: allEvents } = await supabase
+      .from("events")
+      .select("*")
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false });
+    let visible = allEvents;
+    if (!canManageEvents && userId) {
+      const { data: links } = await supabase.from("event_organizers").select("event_id").eq("user_id", userId);
+      const linked = new Set((links || []).map((l) => l.event_id));
+      visible = (allEvents || []).filter((e) => e.organizer_id === userId || linked.has(e.id));
+    }
+
+    events = (visible as DBEvent[]) || [];
+
+    if (perEventFromServer) {
+      eventStats = perEventFromServer;
+    } else if (events.length > 0) {
+      // Função ainda na versão antiga: calcula por evento no front, com a mesma regra
+      const { data: orders } = await supabase
+        .from("orders")
+        .select(
+          "id, event_id, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status, events(fee_absorbed)",
+        )
+        .in("payment_status", ["confirmed", "paid", "approved"]);
+
+      const rows: FinancialOrder[] = ((orders || []) as Array<
+        FinancialOrder & { events?: { fee_absorbed?: boolean | null } | null }
+      >).map((o) => ({ ...o, fee_absorbed: o.events?.fee_absorbed === true }));
+      const byEvent = summarizeOrdersByEvent(rows);
+      eventStats = Object.fromEntries(
+        Object.entries(byEvent).map(([id, summary]) => [id, { ...summary, checkins: 0 }]),
+      );
+    }
+  } catch (err) {
+    // Falha não fica no cache como "painel vazio": a consulta falha e é refeita na próxima visita
+    console.error("Dashboard error:", err);
+    throw err;
+  }
+
+  return { totals, totalEvents, events, eventStats };
+}
 
 export default function OrganizerDashboard() {
   usePageMeta({
@@ -103,93 +198,31 @@ export default function OrganizerDashboard() {
   };
   const [createOpen, setCreateOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
-  const [listVersion, setListVersion] = useState(0);
-  const [myEvents, setMyEvents] = useState<DBEvent[]>([]);
-  const [eventStats, setEventStats] = useState<EventStats>({});
-  const [totals, setTotals] = useState<ScopedSummary>(EMPTY_SCOPE);
-  const [totalEvents, setTotalEvents] = useState(0);
   const [selectedEventId, setSelectedEventId] = useState<string>(ALL_EVENTS);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
-  const fetchDashboardData = useCallback(async () => {
-    if (!session?.access_token) return;
+  // Cache do painel por conta (e permissão): voltar ao painel mostra cartões, gráfico e listas
+  // na hora; o esqueleto só aparece na primeira carga, sem nada em cache.
+  const { data, isPending } = useQuery({
+    queryKey: queryKeys.organizer.dashboard(user?.id, canManageEvents),
+    queryFn: () =>
+      fetchDashboard({
+        accessToken: session!.access_token,
+        userId: user?.id ?? null,
+        canManageEvents,
+      }),
+    enabled: !!session?.access_token,
+  });
+  // Sem dados ainda (inclusive esperando a sessão) = primeira carga. Em erro, mostra o vazio.
+  const loading = isPending;
+  const myEvents = data?.events ?? NO_EVENTS;
+  const eventStats = data?.eventStats ?? NO_STATS;
+  const totals = data?.totals ?? EMPTY_SCOPE;
+  const totalEvents = data?.totalEvents ?? 0;
 
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/get-dashboard-metrics`,
-        {
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-            "Content-Type": "application/json",
-            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-          },
-        },
-      );
-
-      const metrics = (await res.json()) as DashboardMetricsResponse;
-      let perEventFromServer: EventStats | null = null;
-      if (res.ok) {
-        // Total Bruto, Taxas do Site e Líquido do Produtor pela regra oficial (servidor, mesmo
-        // cálculo de src/lib/financials.ts) — iguais para Admin e Produtor
-        setTotals(totalsFromResponse(metrics));
-        setTotalEvents(metrics.total_events || 0);
-        if (metrics.per_event) {
-          perEventFromServer = Object.fromEntries(
-            Object.entries(metrics.per_event).map(([id, p]) => [id, fromMetricsPayload(p)]),
-          );
-        }
-      }
-
-      const { data: allEvents } = await supabase
-        .from("events")
-        .select("*")
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-      let events = allEvents;
-      const seeAll = canManageEvents;
-      if (!seeAll && user) {
-        const { data: links } = await supabase
-          .from("event_organizers")
-          .select("event_id")
-          .eq("user_id", user.id);
-        const linked = new Set((links || []).map((l) => l.event_id));
-        events = (allEvents || []).filter(
-          (e) => e.organizer_id === user.id || linked.has(e.id),
-        );
-      }
-
-      setMyEvents((events as DBEvent[]) || []);
-
-      if (perEventFromServer) {
-        setEventStats(perEventFromServer);
-      } else if (events && events.length > 0) {
-        // Função ainda na versão antiga: calcula por evento no front, com a mesma regra
-        const { data: orders } = await supabase
-          .from("orders")
-          .select(
-            "id, event_id, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status, events(fee_absorbed)",
-          )
-          .in("payment_status", ["confirmed", "paid", "approved"]);
-
-        const rows: FinancialOrder[] = ((orders || []) as Array<
-          FinancialOrder & { events?: { fee_absorbed?: boolean | null } | null }
-        >).map((o) => ({ ...o, fee_absorbed: o.events?.fee_absorbed === true }));
-        const byEvent = summarizeOrdersByEvent(rows);
-        setEventStats(
-          Object.fromEntries(Object.entries(byEvent).map(([id, summary]) => [id, { ...summary, checkins: 0 }])),
-        );
-      }
-    } catch (err) {
-      console.error("Dashboard error:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [session?.access_token, canManageEvents, user]);
-
-  useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+  // Evento criado/editado/excluído (lotes e combos inclusos): painel, vitrine e página do evento
+  // recarregam em segundo plano, sem recarregar o navegador.
+  const refreshAfterEventChange = () => invalidateEventData(queryClient);
 
   const formatCurrency = (value: number) =>
     new Intl.NumberFormat("pt-BR", {
@@ -401,7 +434,7 @@ export default function OrganizerDashboard() {
 
         {/* Participants Table (Com eventos passados como props para o filtro) */}
         <section>
-          <ParticipantsTable events={myEvents} />
+          <ParticipantsTable events={myEvents} eventsLoading={loading} />
         </section>
 
         {/* Cortesias (Emitir Cortesia / Cortesia Master) — nunca entram em vendas ou receita */}
@@ -423,7 +456,7 @@ export default function OrganizerDashboard() {
             <div className="space-y-4">
               {eventListItems.map((event) => (
                 <EventListItem
-                  key={`${event.id}-${listVersion}`}
+                  key={event.id}
                   onEdit={setEditingEventId}
                   canManage={canManageEvents}
                   event={event}
@@ -454,17 +487,14 @@ export default function OrganizerDashboard() {
             <CreateEventForm
               open={createOpen}
               onOpenChange={setCreateOpen}
-              onEventCreated={fetchDashboardData}
+              onEventCreated={refreshAfterEventChange}
             />
 
             <EditEventForm
               eventId={editingEventId}
               open={!!editingEventId}
               onOpenChange={(open) => !open && setEditingEventId(null)}
-              onSaved={() => {
-                setListVersion((v) => v + 1);
-                fetchDashboardData();
-              }}
+              onSaved={refreshAfterEventChange}
             />
           </>
         )}

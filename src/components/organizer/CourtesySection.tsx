@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Crown, Gift } from "lucide-react";
 import { AdminCourtesyModal } from "@/components/organizer/AdminCourtesyModal";
 import { CourtesyList } from "@/components/organizer/CourtesyList";
@@ -6,6 +7,7 @@ import { IssueCourtesyModal } from "@/components/organizer/IssueCourtesyModal";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { isPlatformOwner } from "@/lib/permissions";
+import { queryKeys } from "@/lib/queryClient";
 
 interface CourtesySectionProps {
   /** Eventos visíveis para quem está logado (os do produtor, ou todos para admin/master). */
@@ -23,7 +25,12 @@ export function CourtesySection({ events, eventsLoading = false }: CourtesySecti
   const { user, canAccessOrganizer } = useAuth();
   const [issueOpen, setIssueOpen] = useState(false);
   const [masterOpen, setMasterOpen] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const queryClient = useQueryClient();
+  // Cortesia emitida: a lista do produtor e "Meus Ingressos" recarregam sem F5
+  const refreshAfterIssue = () => {
+    queryClient.invalidateQueries({ queryKey: queryKeys.organizer.courtesies });
+    queryClient.invalidateQueries({ queryKey: queryKeys.ticketsAll });
+  };
 
   const owner = isPlatformOwner(user?.email);
   if (!canAccessOrganizer && !owner) return null;
@@ -50,16 +57,16 @@ export function CourtesySection({ events, eventsLoading = false }: CourtesySecti
       </div>
 
       <div className="rounded-2xl border border-border bg-card p-6">
-        <CourtesyList events={events} refreshKey={refreshKey} eventsLoading={eventsLoading} />
+        <CourtesyList events={events} eventsLoading={eventsLoading} />
       </div>
 
       <IssueCourtesyModal
         open={issueOpen}
         onOpenChange={setIssueOpen}
         events={events}
-        onIssued={() => setRefreshKey((key) => key + 1)}
+        onIssued={refreshAfterIssue}
       />
-      {owner && <AdminCourtesyModal open={masterOpen} onOpenChange={setMasterOpen} />}
+      {owner && <AdminCourtesyModal open={masterOpen} onOpenChange={setMasterOpen} onIssued={refreshAfterIssue} />}
     </section>
   );
 }

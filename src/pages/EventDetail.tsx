@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
   ArrowLeft,
@@ -27,6 +28,7 @@ import { groupSectorOffers, isSingleGeneralSector, startingPrice } from "@/lib/s
 import { SectorPriceList } from "@/components/events/SectorPriceList";
 import { ComboShowcase } from "@/components/events/ComboShowcase";
 import { toComboOffers, type RawCombo } from "@/lib/combos";
+import { QUERY_DEFAULTS, queryKeys } from "@/lib/queryClient";
 
 // Combos do evento (Etapa 7.2). Consulta separada e tolerante a erro: se a tabela de combos
 // ainda não existir (migration não aplicada), a página do evento continua funcionando.
@@ -51,6 +53,72 @@ async function fetchEventCombos(eventId: string) {
   }
 }
 
+/**
+ * Evento + lotes + combos, por slug ou id. `null` = não existe (ou foi excluído/despublicado).
+ */
+async function fetchEventDetail(id: string): Promise<Event | null> {
+  const lookup = (column: "id" | "slug", value: string) =>
+    supabase
+      .from("events")
+      .select(
+        `
+      id, slug, title, description, event_date, event_time,
+      location, venue, cover_image_url, category, fee_absorbed, show_remaining_tickets, meta_pixel_id,
+      ticket_batches (id, name, price, available_quantity, status, is_active, sort_order, sector_name)
+    `,
+      )
+      .is("deleted_at", null)
+      .eq(column, value)
+      .maybeSingle();
+
+  // UUID => por id (links antigos). Senão, por slug (sem diferenciar maiúsculas) e,
+  // se não achar, tenta como id (ids que não são UUID: legado/ambientes de teste).
+  let { data, error } = isUuid(id) ? await lookup("id", id) : await lookup("slug", id.toLowerCase());
+  if (!data && !error && !isUuid(id)) ({ data, error } = await lookup("id", id));
+  // Falha de rede/servidor não vira "Evento não encontrado" no cache: a consulta falha e é refeita
+  if (error) throw error;
+
+  if (data) {
+    const batches = (data as any).ticket_batches || [];
+    // Um lote à venda por setor (Pista, VIP…), todos ao mesmo tempo. Eventos antigos
+    // têm só o setor "Geral" e continuam com um único lote ativo, como antes.
+    const sectors = groupSectorOffers(batches);
+    const available = sectors.filter((s) => !s.soldOut);
+    const single = isSingleGeneralSector(sectors);
+    const activeBatch = single ? available[0] : undefined;
+    const fromPrice = startingPrice(sectors);
+    const totalAvailable = available.reduce((sum, s) => sum + s.available, 0);
+    const combos = await fetchEventCombos(data.id);
+    // "A partir de" = lotes à venda; combos só entram quando não há lote nenhum à venda
+    const comboPrices = combos.filter((c) => !c.soldOut).map((c) => c.price);
+    const comboFromPrice = comboPrices.length ? Math.min(...comboPrices) : null;
+
+    return {
+      id: data.id,
+      slug: data.slug ?? null,
+      title: data.title,
+      description: data.description || "",
+      date: data.event_date,
+      time: data.event_time,
+      location: data.location,
+      venue: data.venue,
+      image: data.cover_image_url || EVENT_FALLBACK_COVER,
+      price: fromPrice ?? comboFromPrice ?? 0,
+      category: data.category,
+      availableTickets: totalAvailable,
+      organizer: "",
+      activeBatchId: activeBatch?.batchId,
+      activeBatchName: activeBatch?.batchName,
+      sectors,
+      combos,
+      feeAbsorbed: !!(data as any).fee_absorbed,
+      showRemainingTickets: !!data.show_remaining_tickets,
+      metaPixelId: (data as any).meta_pixel_id || null,
+    };
+  }
+  return null;
+}
+
 export default function EventDetail() {
   const params = useParams();
   // /event/pul_pari_ursanos (slug) ou /event/<uuid> (links antigos)
@@ -58,10 +126,25 @@ export default function EventDetail() {
   const { search, hash } = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [event, setEvent] = useState<Event | null>(null);
-  const [loading, setLoading] = useState(true);
-  const eventRef = useRef<Event | null>(null);
-  eventRef.current = event;
+  const queryClient = useQueryClient();
+
+  // Cache por slug/id: voltar para o evento (ou ir da Home para ele de novo) mostra a página na
+  // hora, sem esqueleto. Ao achar o evento, o cache também guarda o resultado pelo slug e pelo id,
+  // então a troca de URL UUID -> slug (abaixo) não refaz a busca nem mostra o esqueleto.
+  const { data: event = null, isLoading: loading } = useQuery({
+    queryKey: queryKeys.event(id ?? ""),
+    enabled: !!id,
+    queryFn: async () => {
+      const found = await fetchEventDetail(id as string);
+      if (found) {
+        if (found.slug) queryClient.setQueryData(queryKeys.event(found.slug), found);
+        queryClient.setQueryData(queryKeys.event(found.id), found);
+      }
+      return found;
+    },
+    // "Não encontrado" não fica 5 min no cache (o evento pode ser publicado em seguida)
+    staleTime: (query) => (query.state.data ? QUERY_DEFAULTS.staleTime : 0),
+  });
 
   // Título, descrição e imagem de compartilhamento do evento assim que ele carrega
   // SEO: título/descrição/og:image do evento + schema.org Event (JSON-LD) para o Google
@@ -92,76 +175,6 @@ export default function EventDetail() {
     });
   }, []);
 
-  useEffect(() => {
-    const fetchEvent = async () => {
-      if (!id) return;
-      // já carregado (ex.: depois da troca UUID -> slug): não refaz a busca nem mostra o esqueleto
-      const current = eventRef.current;
-      if (current && (current.id === id || current.slug === id)) return;
-      setLoading(true);
-
-      const lookup = (column: "id" | "slug", value: string) =>
-        supabase
-          .from("events")
-          .select(
-            `
-          id, slug, title, description, event_date, event_time,
-          location, venue, cover_image_url, category, fee_absorbed, show_remaining_tickets, meta_pixel_id,
-          ticket_batches (id, name, price, available_quantity, status, is_active, sort_order, sector_name)
-        `,
-          )
-          .is("deleted_at", null)
-          .eq(column, value)
-          .maybeSingle();
-
-      // UUID => por id (links antigos). Senão, por slug (sem diferenciar maiúsculas) e,
-      // se não achar, tenta como id (ids que não são UUID: legado/ambientes de teste).
-      let { data } = isUuid(id) ? await lookup("id", id) : await lookup("slug", id.toLowerCase());
-      if (!data && !isUuid(id)) ({ data } = await lookup("id", id));
-
-      if (data) {
-        const batches = (data as any).ticket_batches || [];
-        // Um lote à venda por setor (Pista, VIP…), todos ao mesmo tempo. Eventos antigos
-        // têm só o setor "Geral" e continuam com um único lote ativo, como antes.
-        const sectors = groupSectorOffers(batches);
-        const available = sectors.filter((s) => !s.soldOut);
-        const single = isSingleGeneralSector(sectors);
-        const activeBatch = single ? available[0] : undefined;
-        const fromPrice = startingPrice(sectors);
-        const totalAvailable = available.reduce((sum, s) => sum + s.available, 0);
-        const combos = await fetchEventCombos(data.id);
-        // "A partir de" = lotes à venda; combos só entram quando não há lote nenhum à venda
-        const comboPrices = combos.filter((c) => !c.soldOut).map((c) => c.price);
-        const comboFromPrice = comboPrices.length ? Math.min(...comboPrices) : null;
-
-        setEvent({
-          id: data.id,
-          slug: data.slug ?? null,
-          title: data.title,
-          description: data.description || "",
-          date: data.event_date,
-          time: data.event_time,
-          location: data.location,
-          venue: data.venue,
-          image: data.cover_image_url || EVENT_FALLBACK_COVER,
-          price: fromPrice ?? comboFromPrice ?? 0,
-          category: data.category,
-          availableTickets: totalAvailable,
-          organizer: "",
-          activeBatchId: activeBatch?.batchId,
-          activeBatchName: activeBatch?.batchName,
-          sectors,
-          combos,
-          feeAbsorbed: !!(data as any).fee_absorbed,
-          showRemainingTickets: !!data.show_remaining_tickets,
-          metaPixelId: (data as any).meta_pixel_id || null,
-        });
-      }
-      setLoading(false);
-    };
-
-    fetchEvent();
-  }, [id]);
 
   // GA4 (só com consentimento de cookies): visualização do evento
   useEffect(() => {

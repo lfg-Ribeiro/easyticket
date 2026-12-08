@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   LineChart,
   Line,
@@ -10,6 +11,7 @@ import {
 } from "recharts";
 import { supabase } from "@/integrations/supabase/client";
 import { SalesChartSkeleton } from "@/components/organizer/OrganizerSkeletons";
+import { queryKeys } from "@/lib/queryClient";
 
 type Period = "7d" | "24h";
 
@@ -24,139 +26,132 @@ interface SalesChartProps {
   eventsLoading?: boolean;
 }
 
+/** Vendas (ingressos e receita) dos últimos 7 dias ou das últimas 24h, por evento do painel. */
+async function fetchSalesChart(period: Period, eventIds: string[] | undefined): Promise<ChartDataPoint[]> {
+  const now = new Date();
+  const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const hourLabels = [
+    "00h",
+    "03h",
+    "06h",
+    "09h",
+    "12h",
+    "15h",
+    "18h",
+    "21h",
+  ];
+
+  // Se o produtor não possui nenhum evento vinculado, retorna gráfico zerado
+  if (eventIds && eventIds.length === 0) {
+    if (period === "7d") {
+      const startDate = new Date(now);
+      startDate.setDate(startDate.getDate() - 6);
+      const empty7d: ChartDataPoint[] = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(startDate);
+        d.setDate(d.getDate() + i);
+        empty7d.push({
+          label: dayNames[d.getDay()],
+          vendas: 0,
+          receita: 0,
+        });
+      }
+      return empty7d;
+    }
+    return hourLabels.map((label) => ({ label, vendas: 0, receita: 0 }));
+  }
+
+  if (period === "7d") {
+    const startDate = new Date(now);
+    startDate.setDate(startDate.getDate() - 6);
+    startDate.setHours(0, 0, 0, 0);
+
+    const { data: rows, error } = await (supabase.rpc as any)(
+      "get_sales_by_day",
+      {
+        start_date: startDate.toISOString(),
+        end_date: new Date(now.getTime() + 86400000).toISOString(),
+        p_event_ids: eventIds ?? null,
+      },
+    );
+
+    if (error) {
+      console.error("SalesChart 7d error:", error);
+      throw error;
+    } else {
+      const mapped: ChartDataPoint[] = [];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(startDate);
+        d.setDate(d.getDate() + i);
+        const dateStr = d.toISOString().split("T")[0];
+        const match = (rows as any[])?.find(
+          (r: any) => r.sale_date === dateStr,
+        );
+        mapped.push({
+          label: dayNames[d.getDay()],
+          vendas: match ? Number(match.tickets_sold) : 0,
+          receita: match ? Number(match.revenue) : 0,
+        });
+      }
+      return mapped;
+    }
+  } else {
+    const startDate = new Date(now);
+    startDate.setHours(0, 0, 0, 0);
+
+    const { data: rows, error } = await (supabase.rpc as any)(
+      "get_sales_by_hour",
+      {
+        start_date: startDate.toISOString(),
+        end_date: now.toISOString(),
+        p_event_ids: eventIds ?? null,
+      },
+    );
+
+    if (error) {
+      console.error("SalesChart 24h error:", error);
+      throw error;
+    } else {
+      const mapped: ChartDataPoint[] = hourLabels.map((label) => {
+        const hour = parseInt(label);
+        const block =
+          (rows as any[])?.filter(
+            (r: any) => r.sale_hour >= hour && r.sale_hour < hour + 3,
+          ) || [];
+        return {
+          label,
+          vendas: block.reduce(
+            (s: number, r: any) => s + Number(r.tickets_sold),
+            0,
+          ),
+          receita: block.reduce(
+            (s: number, r: any) => s + Number(r.revenue),
+            0,
+          ),
+        };
+      });
+      return mapped;
+    }
+  }
+}
+
+const NO_POINTS: ChartDataPoint[] = [];
+
 export function SalesChart({
   eventIds,
   eventsLoading = false,
 }: SalesChartProps) {
   const [period, setPeriod] = useState<Period>("7d");
-  const [data, setData] = useState<ChartDataPoint[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const eventIdsKey = eventIds ? eventIds.join(",") : "all";
-
-  useEffect(() => {
-    if (eventsLoading) {
-      setLoading(true);
-      return;
-    }
-
-    const fetchData = async () => {
-      setLoading(true);
-      const now = new Date();
-      const dayNames = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-      const hourLabels = [
-        "00h",
-        "03h",
-        "06h",
-        "09h",
-        "12h",
-        "15h",
-        "18h",
-        "21h",
-      ];
-
-      // Se o produtor não possui nenhum evento vinculado, retorna gráfico zerado
-      if (eventIds && eventIds.length === 0) {
-        if (period === "7d") {
-          const startDate = new Date(now);
-          startDate.setDate(startDate.getDate() - 6);
-          const empty7d: ChartDataPoint[] = [];
-          for (let i = 0; i < 7; i++) {
-            const d = new Date(startDate);
-            d.setDate(d.getDate() + i);
-            empty7d.push({
-              label: dayNames[d.getDay()],
-              vendas: 0,
-              receita: 0,
-            });
-          }
-          setData(empty7d);
-        } else {
-          setData(
-            hourLabels.map((label) => ({ label, vendas: 0, receita: 0 })),
-          );
-        }
-        setLoading(false);
-        return;
-      }
-
-      if (period === "7d") {
-        const startDate = new Date(now);
-        startDate.setDate(startDate.getDate() - 6);
-        startDate.setHours(0, 0, 0, 0);
-
-        const { data: rows, error } = await (supabase.rpc as any)(
-          "get_sales_by_day",
-          {
-            start_date: startDate.toISOString(),
-            end_date: new Date(now.getTime() + 86400000).toISOString(),
-            p_event_ids: eventIds ?? null,
-          },
-        );
-
-        if (error) {
-          console.error("SalesChart 7d error:", error);
-          setData([]);
-        } else {
-          const mapped: ChartDataPoint[] = [];
-          for (let i = 0; i < 7; i++) {
-            const d = new Date(startDate);
-            d.setDate(d.getDate() + i);
-            const dateStr = d.toISOString().split("T")[0];
-            const match = (rows as any[])?.find(
-              (r: any) => r.sale_date === dateStr,
-            );
-            mapped.push({
-              label: dayNames[d.getDay()],
-              vendas: match ? Number(match.tickets_sold) : 0,
-              receita: match ? Number(match.revenue) : 0,
-            });
-          }
-          setData(mapped);
-        }
-      } else {
-        const startDate = new Date(now);
-        startDate.setHours(0, 0, 0, 0);
-
-        const { data: rows, error } = await (supabase.rpc as any)(
-          "get_sales_by_hour",
-          {
-            start_date: startDate.toISOString(),
-            end_date: now.toISOString(),
-            p_event_ids: eventIds ?? null,
-          },
-        );
-
-        if (error) {
-          console.error("SalesChart 24h error:", error);
-          setData([]);
-        } else {
-          const mapped: ChartDataPoint[] = hourLabels.map((label) => {
-            const hour = parseInt(label);
-            const block =
-              (rows as any[])?.filter(
-                (r: any) => r.sale_hour >= hour && r.sale_hour < hour + 3,
-              ) || [];
-            return {
-              label,
-              vendas: block.reduce(
-                (s: number, r: any) => s + Number(r.tickets_sold),
-                0,
-              ),
-              receita: block.reduce(
-                (s: number, r: any) => s + Number(r.revenue),
-                0,
-              ),
-            };
-          });
-          setData(mapped);
-        }
-      }
-      setLoading(false);
-    };
-
-    fetchData();
-  }, [period, eventIdsKey, eventsLoading]);
+  // Cache por período + eventos: voltar ao painel (ou alternar 24h/7 dias de novo) mostra o
+  // gráfico na hora. Ao trocar de período sem cache, o gráfico anterior fica até o novo chegar.
+  const { data = NO_POINTS, isLoading } = useQuery({
+    queryKey: queryKeys.organizer.sales(period, eventIds),
+    queryFn: () => fetchSalesChart(period, eventIds),
+    enabled: !eventsLoading,
+    placeholderData: keepPreviousData,
+  });
+  // Esqueleto só na primeira carga (sem nada em cache)
+  const loading = eventsLoading || isLoading;
 
   return (
     <div className="bg-card rounded-2xl shadow-card p-5 md:p-6">

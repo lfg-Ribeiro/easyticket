@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { groupRowsBySector, isDefaultSector, normalizeSectorName } from "@/lib/sectors";
+import { invalidateEventData, queryKeys } from "@/lib/queryClient";
 
 interface Batch {
   id: string;
@@ -15,30 +17,33 @@ interface Batch {
   sector_name?: string | null;
 }
 
+const NO_BATCHES: Batch[] = [];
+
+async function fetchBatches(eventId: string): Promise<Batch[]> {
+  const { data, error } = await supabase
+    .from("ticket_batches")
+    .select("id, name, price, available_quantity, is_active, sort_order, sector_name")
+    .eq("event_id", eventId)
+    .order("sort_order", { ascending: true });
+  if (error) throw error;
+  return (data as Batch[]) || [];
+}
+
 export function BatchManager({ eventId, readOnly = false }: { eventId: string; readOnly?: boolean }) {
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const batchesKey = queryKeys.organizer.batches(eventId);
+  const { data: batches = NO_BATCHES, isLoading: loading } = useQuery({
+    queryKey: batchesKey,
+    queryFn: () => fetchBatches(eventId),
+  });
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-
-  const fetchBatches = useCallback(async () => {
-    const { data } = await supabase
-      .from("ticket_batches")
-      .select("id, name, price, available_quantity, is_active, sort_order, sector_name")
-      .eq("event_id", eventId)
-      .order("sort_order", { ascending: true });
-    setBatches((data as Batch[]) || []);
-    setLoading(false);
-  }, [eventId]);
-
-  useEffect(() => {
-    fetchBatches();
-  }, [fetchBatches]);
 
   const activateBatch = async (batchId: string) => {
     if (readOnly) return;
     setUpdatingId(batchId);
     // Optimistic UI: um lote ativo por setor (os outros setores não mudam)
-    setBatches((prev) => {
+    await queryClient.cancelQueries({ queryKey: batchesKey });
+    queryClient.setQueryData<Batch[]>(batchesKey, (prev = []) => {
       const sector = normalizeSectorName(prev.find((b) => b.id === batchId)?.sector_name);
       return prev.map((b) => (normalizeSectorName(b.sector_name) === sector ? { ...b, is_active: b.id === batchId } : b));
     });
@@ -52,9 +57,11 @@ export function BatchManager({ eventId, readOnly = false }: { eventId: string; r
         description: result?.error || error?.message,
         variant: "destructive",
       });
-      fetchBatches(); // revert
+      queryClient.invalidateQueries({ queryKey: batchesKey }); // desfaz: recarrega do servidor
     } else {
       toast({ title: "Lote ativado!", description: "Este lote agora está disponível no checkout." });
+      // Vitrine, página do evento (preço/lote à venda) e painel refletem o novo lote sem F5
+      invalidateEventData(queryClient);
     }
     setUpdatingId(null);
   };

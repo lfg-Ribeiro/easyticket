@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { sectorBadgeLabel } from "@/lib/sectors";
 import { comboLabel } from "@/lib/combos";
 import { toast } from "@/hooks/use-toast";
 import { exportParticipantsPdf, exportParticipantsXlsx } from "@/lib/participantsExport";
+import { queryKeys } from "@/lib/queryClient";
 
 interface Participant {
   id: string;
@@ -25,80 +27,87 @@ interface Participant {
 interface ParticipantsTableProps {
   /** slug (opcional) entra no nome do arquivo exportado. */
   events?: { id: string; title: string; slug?: string | null }[];
+  /** Eventos do painel ainda carregando: espera para não buscar duas vezes (sem e com eventos). */
+  eventsLoading?: boolean;
 }
+
+const NO_PARTICIPANTS: Participant[] = [];
 
 type ExportFormat = "xlsx" | "pdf";
 
-export function ParticipantsTable({ events = [] }: ParticipantsTableProps) {
-  const [participants, setParticipants] = useState<Participant[]>([]);
-  const [loading, setLoading] = useState(true);
+/**
+ * Compradores (ingressos pagos) dos eventos que a conta enxerga (RLS). Cortesias — do produtor e
+ * as "fantasma" do master — ficam fora (seção "Cortesias").
+ */
+async function fetchParticipants(): Promise<Participant[]> {
+  // Busca tickets, eventos e lotes separadamente para garantir estabilidade total
+  const [ticketsRes, eventsRes, batchesRes] = await Promise.all([
+    supabase
+      .from("tickets")
+      .select("*")
+      // Participantes = compradores. Cortesias ficam na seção "Cortesias".
+      .eq("is_complimentary", false)
+      .order("created_at", { ascending: false }),
+    supabase.from("events").select("id, title"),
+    supabase.from("ticket_batches").select("id, name, sector_name"),
+  ]);
+
+  if (ticketsRes.error) throw ticketsRes.error;
+
+  const tickets = excludeCourtesies(ticketsRes.data || []);
+  const eventsList = eventsRes.data || [];
+  const batchesList = batchesRes.data || [];
+
+  const eventMap = new Map(eventsList.map((e) => [e.id, e.title]));
+  // "VIP · Lote 1" quando o evento tem setores; só "Lote 1" no setor padrão
+  const batchMap = new Map(
+    batchesList.map((b: { id: string; name: string; sector_name?: string | null }) => {
+      const sector = sectorBadgeLabel(b.sector_name);
+      return [b.id, sector ? `${sector} · ${b.name}` : b.name];
+    }),
+  );
+
+  const formatted: Participant[] = tickets.map((t: any) => {
+    const evId = t.event_id;
+    const batchId = t.batch_id || t.ticket_batch_id;
+
+    return {
+      id: t.id,
+      name: t.holder_name || t.holder_email || "Convidado",
+      email: t.holder_email || "N/A",
+      event_title: evId ? eventMap.get(evId) || "Evento" : "Evento",
+      event_id: evId || "",
+      // Combo: "Combo Esquenta + Festa" (+ setor/lote no evento parceiro)
+      ticket_type: t.combo_title
+        ? `${comboLabel(t.combo_title)}${batchId && batchMap.get(batchId) ? ` · ${batchMap.get(batchId)}` : ""}`
+        : batchId
+          ? batchMap.get(batchId) || "Ingresso"
+          : "Ingresso",
+      // check-in feito no scanner (tickets.check_in_status)
+      status: t.check_in_status === "used" || t.status === "used" ? "Utilizado" : "Confirmado",
+      date: new Date(t.created_at).toLocaleDateString("pt-BR"),
+    };
+  });
+
+  return formatted;
+}
+
+export function ParticipantsTable({ events = [], eventsLoading = false }: ParticipantsTableProps) {
   const [search, setSearch] = useState("");
   const [selectedEventId, setSelectedEventId] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const itemsPerPage = 10;
 
-  useEffect(() => {
-    async function fetchParticipantsData() {
-      setLoading(true);
-      try {
-        // Busca tickets, eventos e lotes separadamente para garantir estabilidade total
-        const [ticketsRes, eventsRes, batchesRes] = await Promise.all([
-          supabase
-            .from("tickets")
-            .select("*")
-            // Participantes = compradores. Cortesias ficam na seção "Cortesias".
-            .eq("is_complimentary", false)
-            .order("created_at", { ascending: false }),
-          supabase.from("events").select("id, title"),
-          supabase.from("ticket_batches").select("id, name, sector_name"),
-        ]);
-
-        const tickets = excludeCourtesies(ticketsRes.data || []);
-        const eventsList = eventsRes.data || [];
-        const batchesList = batchesRes.data || [];
-
-        const eventMap = new Map(eventsList.map((e) => [e.id, e.title]));
-        // "VIP · Lote 1" quando o evento tem setores; só "Lote 1" no setor padrão
-        const batchMap = new Map(
-          batchesList.map((b: { id: string; name: string; sector_name?: string | null }) => {
-            const sector = sectorBadgeLabel(b.sector_name);
-            return [b.id, sector ? `${sector} · ${b.name}` : b.name];
-          }),
-        );
-
-        const formatted: Participant[] = tickets.map((t: any) => {
-          const evId = t.event_id;
-          const batchId = t.batch_id || t.ticket_batch_id;
-
-          return {
-            id: t.id,
-            name: t.holder_name || t.holder_email || "Convidado",
-            email: t.holder_email || "N/A",
-            event_title: evId ? eventMap.get(evId) || "Evento" : "Evento",
-            event_id: evId || "",
-            // Combo: "Combo Esquenta + Festa" (+ setor/lote no evento parceiro)
-            ticket_type: t.combo_title
-              ? `${comboLabel(t.combo_title)}${batchId && batchMap.get(batchId) ? ` · ${batchMap.get(batchId)}` : ""}`
-              : batchId
-                ? batchMap.get(batchId) || "Ingresso"
-                : "Ingresso",
-            // check-in feito no scanner (tickets.check_in_status)
-            status: t.check_in_status === "used" || t.status === "used" ? "Utilizado" : "Confirmado",
-            date: new Date(t.created_at).toLocaleDateString("pt-BR"),
-          };
-        });
-
-        setParticipants(formatted);
-      } catch (err) {
-        console.error("Erro ao carregar participantes:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchParticipantsData();
-  }, []);
+  // Cache por conjunto de eventos do painel: voltar ao painel mostra a lista na hora
+  const eventIds = useMemo(() => events.map((ev) => ev.id), [events]);
+  const { data: participants = NO_PARTICIPANTS, isLoading } = useQuery({
+    queryKey: queryKeys.organizer.participants(eventIds),
+    queryFn: fetchParticipants,
+    enabled: !eventsLoading,
+  });
+  // Esqueleto só na primeira carga (sem nada em cache)
+  const loading = eventsLoading || isLoading;
 
   // Filtragem por busca (nome/e-mail) e evento selecionado
   const filteredParticipants = useMemo(() => {

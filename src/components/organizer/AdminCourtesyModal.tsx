@@ -6,6 +6,8 @@ import { toast } from "@/hooks/use-toast";
 interface AdminCourtesyModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Cortesia emitida (para recarregar listas em cache). */
+  onIssued?: () => void;
 }
 
 /**
@@ -13,7 +15,7 @@ interface AdminCourtesyModalProps {
  * Emite cortesias 'admin' (fantasma) para QUALQUER evento. A autorização é verificada no servidor
  * (RPC issue_admin_courtesy); esta tela só é renderizada para os donos (ver CourtesySection).
  */
-export function AdminCourtesyModal({ open, onOpenChange }: AdminCourtesyModalProps) {
+export function AdminCourtesyModal({ open, onOpenChange, onIssued }: AdminCourtesyModalProps) {
   const [events, setEvents] = useState<CourtesyEventOption[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -44,6 +46,7 @@ export function AdminCourtesyModal({ open, onOpenChange }: AdminCourtesyModalPro
       events={events}
       eventsLoading={loading}
       rpc="issue_admin_courtesy"
+      onIssued={onIssued}
     />
   );
 }

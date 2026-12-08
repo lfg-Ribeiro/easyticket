@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Gift, Trash2 } from "lucide-react";
 import {
   AlertDialog,
@@ -17,11 +18,28 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { CourtesyListSkeleton } from "@/components/organizer/OrganizerSkeletons";
 import { courtesyStatusLabel, visibleProducerCourtesies, type CourtesyTicket } from "@/lib/courtesy";
+import { queryKeys } from "@/lib/queryClient";
+
+const NO_COURTESIES: CourtesyTicket[] = [];
+
+/** Só cortesias do produtor ('organizer'); as 'admin' (donos da plataforma) nunca entram. */
+async function fetchProducerCourtesies(): Promise<CourtesyTicket[]> {
+  const { data, error } = await supabase
+    .from("tickets")
+    .select("id, event_id, qr_code, guest_name, guest_email, guest_cpf, check_in_status, courtesy_type, is_complimentary, created_at")
+    .eq("is_complimentary", true)
+    .eq("courtesy_type", "organizer")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    toast({ title: "Não foi possível carregar as cortesias", variant: "destructive" });
+    throw error;
+  }
+  return visibleProducerCourtesies((data ?? []) as CourtesyTicket[]);
+}
 
 interface CourtesyListProps {
   events: { id: string; title: string }[];
-  /** Muda quando uma nova cortesia é emitida, para recarregar a lista. */
-  refreshKey?: number;
   /** Eventos ainda carregando: sem isso a lista piscava "Nenhuma cortesia" antes de conhecer os eventos. */
   eventsLoading?: boolean;
 }
@@ -30,37 +48,20 @@ interface CourtesyListProps {
  * Aba/seção "Cortesias" do produtor: lista SOMENTE courtesy_type = 'organizer'.
  * As cortesias 'admin' (donos da plataforma) nunca aparecem aqui nem no contador.
  */
-export function CourtesyList({ events, refreshKey = 0, eventsLoading = false }: CourtesyListProps) {
-  const [tickets, setTickets] = useState<CourtesyTicket[]>([]);
-  const [loading, setLoading] = useState(true);
+export function CourtesyList({ events, eventsLoading = false }: CourtesyListProps) {
+  const queryClient = useQueryClient();
+  // Cache compartilhado (queryKeys.organizer.courtesies): emitir/revogar invalida a chave e a lista
+  // recarrega em segundo plano; o esqueleto só aparece na primeira carga.
+  const { data: tickets = NO_COURTESIES, isLoading: loading } = useQuery({
+    queryKey: queryKeys.organizer.courtesies,
+    queryFn: fetchProducerCourtesies,
+  });
   const [eventFilter, setEventFilter] = useState("all");
   const [toRevoke, setToRevoke] = useState<CourtesyTicket | null>(null);
   const [revoking, setRevoking] = useState(false);
 
   const isLoading = loading || eventsLoading;
   const eventTitles = useMemo(() => new Map(events.map((event) => [event.id, event.title])), [events]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("tickets")
-      .select("id, event_id, qr_code, guest_name, guest_email, guest_cpf, check_in_status, courtesy_type, is_complimentary, created_at")
-      .eq("is_complimentary", true)
-      .eq("courtesy_type", "organizer")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      toast({ title: "Não foi possível carregar as cortesias", variant: "destructive" });
-      setTickets([]);
-    } else {
-      setTickets(visibleProducerCourtesies((data ?? []) as CourtesyTicket[]));
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load, refreshKey]);
 
   const visible = useMemo(
     () =>
@@ -97,7 +98,12 @@ export function CourtesyList({ events, refreshKey = 0, eventsLoading = false }: 
         variant: "destructive",
       });
     } else {
-      setTickets((prev) => prev.filter((ticket) => ticket.id !== toRevoke.id));
+      // Some da lista na hora e confirma com o servidor em segundo plano
+      const revokedId = toRevoke.id;
+      queryClient.setQueryData<CourtesyTicket[]>(queryKeys.organizer.courtesies, (prev) =>
+        (prev ?? []).filter((ticket) => ticket.id !== revokedId),
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.organizer.courtesies });
       toast({ title: "Cortesia revogada", description: "O QR Code deixou de funcionar." });
     }
     setToRevoke(null);

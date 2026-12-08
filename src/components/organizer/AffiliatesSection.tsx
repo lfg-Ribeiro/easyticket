@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Download, Link2, Trash2, Users } from "lucide-react";
 import {
   AlertDialog,
@@ -39,12 +40,45 @@ import {
   type AffiliateField,
   type AffiliateValues,
 } from "@/lib/validation";
+import { queryKeys } from "@/lib/queryClient";
 
 interface AffiliatesSectionProps {
   events: { id: string; title: string; slug?: string | null }[];
 }
 
 const EMPTY: AffiliateValues = { name: "", refCode: "", commission: "" };
+
+interface AffiliatesData {
+  affiliates: ReportAffiliate[];
+  orders: ReportOrder[];
+}
+const NO_AFFILIATES: ReportAffiliate[] = [];
+const NO_ORDERS: ReportOrder[] = [];
+
+/** Comissionados do evento + pedidos confirmados/pagos (base do relatório por ?ref=). */
+async function fetchAffiliatesReport(eventId: string): Promise<AffiliatesData> {
+  const [affiliatesRes, ordersRes] = await Promise.all([
+    supabase
+      .from("event_affiliates")
+      .select("id, event_id, name, ref_code, commission_percent, created_at")
+      .eq("event_id", eventId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("orders")
+      .select("referred_by, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status")
+      .eq("event_id", eventId)
+      .in("payment_status", [...CONFIRMED_PAYMENT_STATUSES]),
+  ]);
+
+  if (affiliatesRes.error || ordersRes.error) {
+    toast({ title: "Não foi possível carregar os comissionados", variant: "destructive" });
+    throw affiliatesRes.error ?? ordersRes.error;
+  }
+  return {
+    affiliates: (affiliatesRes.data ?? []) as ReportAffiliate[],
+    orders: (ordersRes.data ?? []) as ReportOrder[],
+  };
+}
 const money = (cents: number) => formatBRL(cents / 100);
 
 /**
@@ -53,9 +87,6 @@ const money = (cents: number) => formatBRL(cents / 100);
  */
 export function AffiliatesSection({ events }: AffiliatesSectionProps) {
   const [eventId, setEventId] = useState(events[0]?.id ?? "");
-  const [affiliates, setAffiliates] = useState<ReportAffiliate[]>([]);
-  const [orders, setOrders] = useState<ReportOrder[]>([]);
-  const [loading, setLoading] = useState(true);
   const [values, setValues] = useState<AffiliateValues>(EMPTY);
   const [codeTouched, setCodeTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,38 +101,24 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
 
   const selectedEvent = events.find((event) => event.id === eventId);
 
-  const load = useCallback(async () => {
-    if (!eventId) {
-      setAffiliates([]);
-      setOrders([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const [affiliatesRes, ordersRes] = await Promise.all([
-      supabase
-        .from("event_affiliates")
-        .select("id, event_id, name, ref_code, commission_percent, created_at")
-        .eq("event_id", eventId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("orders")
-        .select("referred_by, quantity, subtotal, total_amount, platform_fee, service_fee, payment_status")
-        .eq("event_id", eventId)
-        .in("payment_status", [...CONFIRMED_PAYMENT_STATUSES]),
-    ]);
+  const queryClient = useQueryClient();
+  const reportKey = queryKeys.organizer.affiliates(eventId);
+  // Cache por evento: voltar ao painel (ou ao mesmo evento no seletor) mostra o relatório na hora
+  const { data, isLoading: loading } = useQuery({
+    queryKey: reportKey,
+    queryFn: () => fetchAffiliatesReport(eventId),
+    enabled: !!eventId,
+  });
+  const affiliates = data?.affiliates ?? NO_AFFILIATES;
+  const orders = data?.orders ?? NO_ORDERS;
 
-    if (affiliatesRes.error || ordersRes.error) {
-      toast({ title: "Não foi possível carregar os comissionados", variant: "destructive" });
-    }
-    setAffiliates((affiliatesRes.data ?? []) as ReportAffiliate[]);
-    setOrders((ordersRes.data ?? []) as ReportOrder[]);
-    setLoading(false);
-  }, [eventId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  /** Atualiza a lista na hora e confirma com o servidor em segundo plano. */
+  const updateAffiliates = (change: (prev: ReportAffiliate[]) => ReportAffiliate[]) => {
+    queryClient.setQueryData<AffiliatesData>(reportKey, (prev) =>
+      prev ? { ...prev, affiliates: change(prev.affiliates) } : prev,
+    );
+    queryClient.invalidateQueries({ queryKey: reportKey });
+  };
 
   // Trocar de evento limpa o formulário
   useEffect(() => {
@@ -137,7 +154,7 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
     }
 
     setSaving(true);
-    const { data, error } = await supabase
+    const { data: created, error } = await supabase
       .from("event_affiliates")
       .insert({
         event_id: eventId,
@@ -161,7 +178,7 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
       return;
     }
 
-    setAffiliates((prev) => [...prev, data as ReportAffiliate]);
+    updateAffiliates((prev) => [...prev, created as ReportAffiliate]);
     setValues(EMPTY);
     setCodeTouched(false);
     clearErrors();
@@ -185,7 +202,8 @@ export function AffiliatesSection({ events }: AffiliatesSectionProps) {
     if (error) {
       toast({ title: "Não foi possível excluir o comissionado", variant: "destructive" });
     } else {
-      setAffiliates((prev) => prev.filter((a) => a.id !== toDelete.id));
+      const removedId = toDelete.id;
+      updateAffiliates((prev) => prev.filter((a) => a.id !== removedId));
       toast({
         title: "Comissionado excluído",
         description: "Os pedidos já feitos com este link continuam no relatório como código não cadastrado.",
