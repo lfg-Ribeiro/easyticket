@@ -139,7 +139,11 @@ Deno.serve(async (req) => {
     let emailSent = false;
     let emailError: string | null = null;
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendApiKey) {
+    // Conta existente: o PDF da cortesia (send-courtesy-ticket) já é o aviso; só contas novas
+    // recebem este e-mail extra com a senha provisória.
+    if (!account.isNewUser) {
+      emailSent = true;
+    } else if (!resendApiKey) {
       emailError = "Serviço de e-mail não configurado.";
     } else {
       const accessBlock = renderAccountAccessBlock({

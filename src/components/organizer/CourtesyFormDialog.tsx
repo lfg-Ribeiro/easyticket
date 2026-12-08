@@ -32,6 +32,7 @@ import {
   errorClass,
   focusFirstInvalid,
   formatCpf,
+  formatPhone,
   onlyDigits,
   validateCourtesy,
   type CourtesyField,
@@ -46,6 +47,7 @@ export interface CourtesyEventOption {
 
 interface IssueResult {
   issued: number;
+  ticket_ids?: string[];
   user_linked: boolean;
   qr_codes: string[];
   account_created: boolean;
@@ -78,6 +80,7 @@ export function CourtesyFormDialog({
   onIssued,
 }: CourtesyFormDialogProps) {
   const [values, setValues] = useState<CourtesyValues>(EMPTY);
+  const [phone, setPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<IssueResult | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -89,6 +92,7 @@ export function CourtesyFormDialog({
     if (!open) return;
     setValues({ ...EMPTY, eventId: events.length === 1 ? events[0].id : "" });
     setResult(null);
+    setPhone("");
     setCopied(null);
     clearErrors();
   }, [open, events, clearErrors]);
@@ -140,13 +144,33 @@ export function CourtesyFormDialog({
       return;
     }
 
-    setSubmitting(false);
     const issueResult = data as unknown as IssueResult;
+    const phoneDigits = onlyDigits(phone);
+    let delivered = { email_sent: false, whatsapp_sent: false };
+    if (issueResult.ticket_ids?.length) {
+      const { data: sendData } = await supabase.functions.invoke("send-courtesy-ticket", {
+        body: {
+          ticket_ids: issueResult.ticket_ids,
+          event_id: values.eventId,
+          guest_name: values.name.trim(),
+          guest_email: values.email.trim().toLowerCase(),
+          guest_cpf: onlyDigits(values.cpf),
+          guest_phone: phoneDigits || null,
+          courtesy_type: rpc === "issue_admin_courtesy" ? "admin" : "organizer",
+        },
+      });
+      if (sendData) delivered = sendData as typeof delivered;
+    }
+    setSubmitting(false);
     setResult(issueResult);
+    const wantsWhatsapp = phoneDigits.length > 0;
+    const allOk = delivered.email_sent && (!wantsWhatsapp || delivered.whatsapp_sent);
     toast({
       title: "Cortesia emitida!",
-      description: issueResult.email_sent ? "O convidado recebeu as instruções por e-mail." : "A cortesia foi emitida, mas o e-mail não pôde ser enviado.",
-      variant: issueResult.email_sent ? "default" : "destructive",
+      description: allOk
+        ? `PDF enviado por e-mail${wantsWhatsapp ? " e WhatsApp" : ""}.`
+        : "A cortesia foi salva, mas o envio do PDF falhou em algum canal. O ingresso já aparece em Meus Ingressos.",
+      variant: allOk ? "default" : "destructive",
     });
     onIssued?.();
   };
@@ -164,6 +188,7 @@ export function CourtesyFormDialog({
   const issueAnother = () => {
     setResult(null);
     setValues((prev) => ({ ...EMPTY, eventId: prev.eventId }));
+    setPhone("");
     clearErrors();
   };
 
@@ -316,6 +341,20 @@ export function CourtesyFormDialog({
                 />
                 <FieldError id="courtesy-quantity" message={errors.quantity} />
               </div>
+            </div>
+
+            <div>
+              <Label htmlFor="courtesy-phone" className="text-sm font-semibold">
+                WhatsApp / Telefone <span className="font-normal text-muted-foreground">(opcional)</span>
+              </Label>
+              <Input
+                id="courtesy-phone"
+                value={phone}
+                onChange={(e) => setPhone(formatPhone(e.target.value))}
+                placeholder="(00) 00000-0000"
+                inputMode="numeric"
+                autoComplete="off"
+              />
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0">

@@ -8,7 +8,7 @@ export function normalizeWhatsappPhone(raw?: string | null): string | null {
   return null;
 }
 
-export async function sendTicketPdfWhatsapp(pdf: OrderPdfResult, phone?: string | null): Promise<boolean> {
+export async function sendTicketPdfWhatsapp(pdf: OrderPdfResult, phone?: string | null, customCaption?: string): Promise<boolean> {
   try {
     const url = Deno.env.get("EVOLUTION_API_URL");
     const key = Deno.env.get("EVOLUTION_API_KEY");
@@ -18,7 +18,7 @@ export async function sendTicketPdfWhatsapp(pdf: OrderPdfResult, phone?: string 
       console.log("📱 [WHATSAPP] Skipped (missing config, phone or PDF)");
       return false;
     }
-    const caption = `🎫 *EasyTicket — Ingresso Confirmado!*\n\nEvento: *${pdf.eventTitle}*\nData: ${pdf.eventDate} às ${pdf.eventTime}\nLocal: ${pdf.venue}\n\nSeu(s) ingresso(s) com QR Code está(ão) no PDF acima. Salve o arquivo no celular para apresentar na portaria (funciona mesmo sem internet).`;
+    const caption = customCaption ?? `🎫 *EasyTicket — Ingresso Confirmado!*\n\nEvento: *${pdf.eventTitle}*\nData: ${pdf.eventDate} às ${pdf.eventTime}\nLocal: ${pdf.venue}\n\nSeu(s) ingresso(s) com QR Code está(ão) no PDF acima. Salve o arquivo no celular para apresentar na portaria (funciona mesmo sem internet).`;
     const res = await fetch(`${url.replace(/\/$/, "")}/message/sendMedia/${instance}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", apikey: key },

@@ -57,28 +57,7 @@ function wrap(text: string, font: any, size: number, maxWidth: number): string[]
 }
 
 // deno-lint-ignore no-explicit-any
-export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: string): Promise<OrderPdfResult | null> {
-  const { data: order } = await supabaseAdmin
-    .from("orders")
-    .select("id, transaction_id, buyer_phone, buyer_email, event_id")
-    .eq("id", orderId)
-    .maybeSingle();
-  if (!order) return null;
-
-  const { data: tickets } = await supabaseAdmin
-    .from("tickets")
-    .select("id, qr_code, holder_name, holder_cpf, sector_name, combo_title, event_id, batch_id, created_at, events(title, event_date, event_time, venue, location), ticket_batches(name)")
-    .eq("order_id", orderId)
-    .order("created_at", { ascending: true });
-  if (!tickets || tickets.length === 0) return null;
-
-  let buyerPhone: string | null = order.buyer_phone ?? null;
-  if (!buyerPhone && order.buyer_email) {
-    const { data: prof } = await supabaseAdmin
-      .from("profiles").select("phone").ilike("email", order.buyer_email).maybeSingle();
-    buyerPhone = prof?.phone ?? null;
-  }
-
+async function renderTicketsPdf(tickets: any[], opts: { badge: string; sector?: string; extraRows: (t: any) => [string, string][] }): Promise<string> {
   const pdf = await PDFDocument.create();
   pdf.setTitle("EasyTicket - Ingressos");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -96,7 +75,7 @@ export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: strin
     // Cabeçalho
     page.drawRectangle({ x: 0, y: H - 90, width: W, height: 90, color: blue });
     page.drawText("EasyTicket", { x: M, y: H - 58, size: 28, font: bold, color: rgb(1, 1, 1) });
-    const badge = "INGRESSO DIGITAL";
+    const badge = opts.badge;
     const bw = bold.widthOfTextAtSize(badge, 11) + 20;
     page.drawRectangle({ x: W - M - bw, y: H - 62, width: bw, height: 26, color: rgb(1, 1, 1) });
     page.drawText(badge, { x: W - M - bw + 10, y: H - 53, size: 11, font: bold, color: blue });
@@ -107,15 +86,14 @@ export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: strin
       y -= 28;
     }
     y -= 6;
-    const sector = winAnsi(t.combo_title ? `${t.sector_name} · ${t.combo_title}` : (t.ticket_batches?.name ? `${t.sector_name} · ${t.ticket_batches.name}` : t.sector_name)).replace("·", "-");
+    const sector = opts.sector ? opts.sector : winAnsi(t.combo_title ? `${t.sector_name} · ${t.combo_title}` : (t.ticket_batches?.name ? `${t.sector_name} · ${t.ticket_batches.name}` : t.sector_name)).replace("·", "-");
     const rows: [string, string][] = [
       ["Data e horário", `${formatDateBr(ev.event_date)} às ${formatTime(ev.event_time)}`],
       ["Local", winAnsi([ev.venue, ev.location].filter(Boolean).join(" - "))],
       ["Titular", winAnsi(t.holder_name)],
       ["CPF", maskCpf(t.holder_cpf)],
       ["Setor / Tipo", sector || "Geral"],
-      ["Pedido", order.id],
-      ["Transação", winAnsi(order.transaction_id || "-")],
+      ...opts.extraRows(t),
       ["Ingresso", `${i + 1} de ${tickets.length}`],
     ];
     for (const [label, value] of rows) {
@@ -150,10 +128,39 @@ export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: strin
     page.drawText("www.easyticket.dev.br", { x: M, y: 30, size: 9, font, color: gray });
   }
 
-  const bytes = await pdf.save();
+  return toBase64(await pdf.save());
+}
+
+// deno-lint-ignore no-explicit-any
+export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: string): Promise<OrderPdfResult | null> {
+  const { data: order } = await supabaseAdmin
+    .from("orders")
+    .select("id, transaction_id, buyer_phone, buyer_email, event_id")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!order) return null;
+
+  const { data: tickets } = await supabaseAdmin
+    .from("tickets")
+    .select("id, qr_code, holder_name, holder_cpf, sector_name, combo_title, event_id, batch_id, created_at, events(title, event_date, event_time, venue, location), ticket_batches(name)")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: true });
+  if (!tickets || tickets.length === 0) return null;
+
+  let buyerPhone: string | null = order.buyer_phone ?? null;
+  if (!buyerPhone && order.buyer_email) {
+    const { data: prof } = await supabaseAdmin
+      .from("profiles").select("phone").ilike("email", order.buyer_email).maybeSingle();
+    buyerPhone = prof?.phone ?? null;
+  }
+
+  const pdfBase64 = await renderTicketsPdf(tickets, {
+    badge: "INGRESSO DIGITAL",
+    extraRows: () => [["Pedido", order.id], ["Transação", winAnsi(order.transaction_id || "-")]],
+  });
   const first = tickets[0].events || {};
   return {
-    pdfBase64: toBase64(bytes),
+    pdfBase64,
     fileName: `ingressos-${order.id.slice(0, 8)}.pdf`,
     ticketCount: tickets.length,
     eventTitle: first.title || "Evento",
@@ -161,5 +168,34 @@ export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: strin
     eventTime: formatTime(first.event_time),
     venue: first.venue || "",
     buyerPhone,
+  };
+}
+
+// PDF de cortesias (1 página por ingresso, selo "INGRESSO CORTESIA").
+// deno-lint-ignore no-explicit-any
+export async function generateCourtesyTicketsPdf(supabaseAdmin: any, ticketIds: string[], eventId: string, phone: string | null): Promise<OrderPdfResult | null> {
+  const { data: tickets } = await supabaseAdmin
+    .from("tickets")
+    .select("id, qr_code, holder_name, holder_cpf, sector_name, combo_title, event_id, created_at, events(title, event_date, event_time, venue, location)")
+    .in("id", ticketIds)
+    .eq("event_id", eventId)
+    .eq("is_complimentary", true)
+    .order("created_at", { ascending: true });
+  if (!tickets || tickets.length === 0) return null;
+  const pdfBase64 = await renderTicketsPdf(tickets, {
+    badge: "INGRESSO CORTESIA",
+    sector: "Cortesia",
+    extraRows: (t) => [["Código", winAnsi(String(t.qr_code).slice(0, 40))]],
+  });
+  const first = tickets[0].events || {};
+  return {
+    pdfBase64,
+    fileName: `ingressos-cortesia-${String(tickets[0].id).slice(0, 8)}.pdf`,
+    ticketCount: tickets.length,
+    eventTitle: first.title || "Evento",
+    eventDate: formatDateBr(first.event_date),
+    eventTime: formatTime(first.event_time),
+    venue: first.venue || "",
+    buyerPhone: phone,
   };
 }
