@@ -3,6 +3,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
+import { generateOrderTicketsPdf, type OrderPdfResult } from "../_shared/ticketPdf.ts";
+import { sendTicketPdfWhatsapp } from "../_shared/whatsapp.ts";
 import { getOrCreateGuestAccount, renderAccountAccessBlock } from "../_shared/firstAccess.ts";
 
 const corsHeaders = {
@@ -374,6 +376,15 @@ async function sendConfirmationEmail(
       return { sent: false, error: "RESEND_API_KEY not configured" };
     }
 
+    // PDF dos ingressos; se falhar, o e-mail sai normalmente sem anexo
+    let ticketPdf: OrderPdfResult | null = null;
+    try {
+      ticketPdf = await generateOrderTicketsPdf(supabaseAdmin, orderId);
+    } catch (pdfErr) {
+      console.error("❌ [CARD EMAIL] PDF generation failed:", pdfErr);
+    }
+    if (ticketPdf) await sendTicketPdfWhatsapp(ticketPdf);
+
     const guestAccountBlock = renderAccountAccessBlock({ isNewUser, tempPassword });
 
     const emailHtml = `
@@ -416,6 +427,7 @@ async function sendConfirmationEmail(
         to: [order.buyer_email],
         subject: `🎫 Pagamento confirmado - ${event?.title || "seu evento"}!`,
         html: emailHtml,
+        ...(ticketPdf ? { attachments: [{ filename: ticketPdf.fileName, content: ticketPdf.pdfBase64 }] } : {}),
       }),
     });
 

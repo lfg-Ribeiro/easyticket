@@ -3,6 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
+import { generateOrderTicketsPdf, type OrderPdfResult } from "../_shared/ticketPdf.ts";
+import { sendTicketPdfWhatsapp } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -171,6 +173,15 @@ serve(async (req) => {
       }
     }
 
+    // PDF dos ingressos (anexo do e-mail + WhatsApp); falha aqui nunca bloqueia a confirmação
+    let ticketPdf: OrderPdfResult | null = null;
+    try {
+      ticketPdf = await generateOrderTicketsPdf(supabaseAdmin, order.id);
+      console.log(`📄 [WEBHOOK] PDF generated: ${ticketPdf?.ticketCount ?? 0} page(s)`);
+    } catch (pdfErr) {
+      console.error("❌ [WEBHOOK] PDF generation failed:", pdfErr);
+    }
+
     // Send confirmation email via Resend
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     if (resendApiKey) {
@@ -249,6 +260,7 @@ serve(async (req) => {
             to: [order.buyer_email],
             subject: `🎫 Pagamento confirmado - ${eventData?.title || "seu evento"}!`,
             html: emailHtml,
+            ...(ticketPdf ? { attachments: [{ filename: ticketPdf.fileName, content: ticketPdf.pdfBase64 }] } : {}),
           }),
         });
         const resendBody = await resendRes.text();
@@ -257,6 +269,8 @@ serve(async (req) => {
         console.error("❌ Email error:", emailErr);
       }
     }
+
+    if (ticketPdf) await sendTicketPdfWhatsapp(ticketPdf);
 
     // Meta CAPI Purchase (isolated; never blocks the 200 OK)
     await sendMetaPurchase(supabaseAdmin, order.id);
