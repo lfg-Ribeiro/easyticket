@@ -8,24 +8,24 @@ interface Testimonial {
 }
 
 const TESTIMONIALS: Testimonial[] = [
-  /* {
+  {
     name: "Vitor Damiati",
     eventType: "Organizador — Dami's Room",
     rating: 5,
     text: "Colocar o Dami's Room no EasyTicket foi sensacional. O painel me deu controle total das vendas em tempo real e a portaria funcionou perfeitamente, sem nenhuma dor de cabeça.",
-  }, */
+  },
   {
     name: "Gilmar Junior",
-    eventType: "Comprador — Pul Pári da Ursanos",
+    eventType: "Comprador — Dami's Room",
     rating: 5,
-    text: "Comprei meu ingresso pra Pul Pári da Ursanos pelo celular em segundos. Super prático, o PIX caiu na hora e a entrada na festa foi super rápida com o QR Code.",
+    text: "Comprei meu ingresso pro Dami's Room pelo celular em segundos. Super prático, o PIX caiu na hora e a entrada na festa foi super rápida com o QR Code.",
   },
   {
     name: "Pedro Naiuhã",
-    eventType: "Comprador — Pul Pári da Ursanos",
+    eventType: "Comprador — Dami's Room",
     rating: 5,
     text: "Plataforma excelente! Sem burocracia, comprei o ingresso para o evento de casa e entrei na portaria só mostrando o celular. Recomendo demais!",
-  }, 
+  },
 ];
 
 const getInitials = (name: string) =>
