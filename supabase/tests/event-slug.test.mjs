@@ -1,7 +1,7 @@
 // Testes SQL dos links personalizados de evento (events.slug) — ver helpers/pglite.mjs para como rodar.
 import fs from "node:fs";
 import path from "node:path";
-import { MIGRATIONS_DIR, PROD_DRIFT_SHIM, SUPABASE_DEFAULT_PRIVS, applyMigrations, as, newDb } from "./helpers/pglite.mjs";
+import { MIGRATIONS_DIR, SUPABASE_DEFAULT_PRIVS, applyMigrations, as, newDb } from "./helpers/pglite.mjs";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => { if (cond) { pass++; console.log("  ✓", name); } else { fail++; console.log("  ✗", name, extra); } };
@@ -15,7 +15,6 @@ const db = await newDb();
 await db.exec(SUPABASE_DEFAULT_PRIVS);
 const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
 if (base.length) throw new Error(JSON.stringify(base));
-await db.exec(PROD_DRIFT_SHIM);
 const before = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261118" && f !== MIGRATION });
 ok("migrations anteriores aplicam", before.length === 0, JSON.stringify(before));
 
@@ -88,10 +87,19 @@ ok("colisão automática vira -2, -3 (nunca falha)", (await slugOf(e2)) === "min
 const hidden = await mk(other, "Segredo", { published: false });
 const eHidden2 = await mk(creator, "Segredo");
 ok("colisão com evento NÃO publicado de outro produtor também é detectada (SECURITY DEFINER)", (await slugOf(hidden)) === "segredo" && (await slugOf(eHidden2)) === "segredo-2");
-ok("sob RLS de produtor, o insert automático continua funcionando", await (async () => {
+// Desde a consolidação do drizzle (Bloco 1) o banco de teste tem a 0002 de produção: produtor é
+// somente leitura e quem cria evento é admin/master — o teste usa um admin, como no app.
+ok("produtor (organizer) NÃO cria evento sob RLS (somente leitura, como em produção)", await (async () => {
   await q("insert into public.user_roles (user_id, role) values ($1,'organizer') on conflict do nothing", [creator]);
-  const r = await as(db, { sub: creator, email: "creator@x.com", role: "authenticated" }, () =>
-    q("insert into public.events (organizer_id, title, event_date, event_time, location, venue) values ($1,'Segredo','2026-12-01','22:00','Foz','Arena') returning slug", [creator]));
+  const e = await err(() => as(db, { sub: creator, email: "creator@x.com", role: "authenticated" }, () =>
+    q("insert into public.events (organizer_id, title, event_date, event_time, location, venue) values ($1,'Bloqueado','2026-12-01','22:00','Foz','Arena') returning slug", [creator])));
+  return e?.code === "42501";
+})());
+ok("sob RLS de admin (quem cria eventos), o insert automático continua funcionando", await (async () => {
+  const admin = await user("admin@x.com");
+  await q("insert into public.user_roles (user_id, role) values ($1,'admin') on conflict do nothing", [admin]);
+  const r = await as(db, { sub: admin, email: "admin@x.com", role: "authenticated" }, () =>
+    q("insert into public.events (organizer_id, title, event_date, event_time, location, venue) values ($1,'Segredo','2026-12-01','22:00','Foz','Arena') returning slug", [admin]));
   return r.rows[0].slug === "segredo-3";
 })());
 ok("título só com símbolos cai em 'evento'", (await slugOf(await mk(creator, "!!!"))) === "evento");

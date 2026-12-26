@@ -6,8 +6,8 @@ const ok = (name, cond, extra = "") => { if (cond) { pass++; console.log("  ✓"
 const num = async (db, sql, params) => Number((await db.query(sql, params)).rows[0].n);
 async function err(fn) { try { await fn(); return null; } catch (e) { return { code: e.code, message: String(e.message) }; } }
 
-const { db, recent } = await buildDb({ shim: true });
-ok("migrations 20261118 + 20261119 aplicam sem erro", recent.length === 0, JSON.stringify(recent));
+const { db, recent } = await buildDb();
+ok("todas as migrations aplicam sem erro (inclusive 20261118 + 20261119)", recent.length === 0, JSON.stringify(recent));
 const q = (sql, p) => db.query(sql, p);
 
 async function mkUser(email, name = "") {

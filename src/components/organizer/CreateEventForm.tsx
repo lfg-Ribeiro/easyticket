@@ -54,6 +54,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { MetaTrackingFields, type MetaTrackingValue } from "@/components/organizer/MetaTrackingFields";
 import { saveMetaTracking } from "@/lib/metaTracking";
+import { calculateOrderTotals, serviceFeeLabel } from "@/lib/financials";
+import { formatBRL } from "@/lib/purchase";
 
 const EVENT_CATEGORIES = [
   "Festa Universitária",
@@ -84,6 +86,9 @@ interface CreateEventFormProps {
   onEventCreated?: () => void;
 }
 
+/** Preço usado no exemplo de taxas (passo 3). */
+const FEE_EXAMPLE_PRICE = 100;
+
 const steps = [
   { id: 1, label: "Informações", icon: Calendar },
   { id: 2, label: "Ingressos", icon: Tag },
@@ -96,6 +101,7 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
   const [metaTracking, setMetaTracking] = useState<MetaTrackingValue>({ pixelId: "", capiToken: "" });
   const [currentStep, setCurrentStep] = useState(1);
   const [feeAbsorbed, setFeeAbsorbed] = useState(false);
+  const feeExample = calculateOrderTotals({ subtotal: FEE_EXAMPLE_PRICE, feeAbsorbed });
   const [showRemaining, setShowRemaining] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
@@ -775,7 +781,7 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
                 <div>
                   <p className="font-semibold text-foreground">Taxa de serviço: 5%</p>
                   <p className="text-sm text-muted-foreground mt-0.5">
-                    Uma das menores taxas do mercado
+                    Mínimo de R$ 2,50 por pedido. Uma das menores taxas do mercado
                   </p>
                 </div>
               </div>
@@ -809,34 +815,30 @@ export function CreateEventForm({ open, onOpenChange, onEventCreated }: CreateEv
 
             {canEditTracking && <MetaTrackingFields value={metaTracking} onChange={setMetaTracking} />}
 
-            {/* Example Preview */}
-            <div className="bg-primary/5 rounded-xl p-5 border border-primary/10">
+            {/* Example Preview — mesma regra do checkout (src/lib/financials.ts) */}
+            <div className="bg-primary/5 rounded-xl p-5 border border-primary/10" data-testid="fee-example">
               <p className="text-sm font-semibold text-foreground mb-3">
-                Exemplo para ingresso de R$ 100,00
+                Exemplo para ingresso de {formatBRL(feeExample.subtotal)}
               </p>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Preço do ingresso</span>
-                  <span className="text-foreground font-medium">R$ 100,00</span>
+                  <span className="text-foreground font-medium">{formatBRL(feeExample.subtotal)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Taxa de serviço (5%)</span>
+                  <span className="text-muted-foreground">{serviceFeeLabel({ subtotal: feeExample.subtotal })}</span>
                   <span className="text-foreground font-medium">
-                    {feeAbsorbed ? "Absorvida por você" : "R$ 5,00"}
+                    {feeAbsorbed ? "Absorvida por você" : formatBRL(feeExample.platformFee)}
                   </span>
                 </div>
                 <div className="h-px bg-border" />
                 <div className="flex justify-between font-semibold">
                   <span className="text-foreground">Total pago pelo cliente</span>
-                  <span className="text-foreground">
-                    {feeAbsorbed ? "R$ 100,00" : "R$ 105,00"}
-                  </span>
+                  <span className="text-foreground">{formatBRL(feeExample.buyerTotal)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Você recebe</span>
-                  <span className="text-success font-semibold">
-                    {feeAbsorbed ? "R$ 95,00" : "R$ 100,00"}
-                  </span>
+                  <span className="text-success font-semibold">{formatBRL(feeExample.organizerReceives)}</span>
                 </div>
               </div>
             </div>

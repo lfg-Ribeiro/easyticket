@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalyticsTracker } from "./AnalyticsTracker";
 import { saveConsent } from "@/lib/cookieConsent";
 
@@ -12,7 +12,11 @@ vi.mock("@vercel/analytics/react", () => ({
   },
 }));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubEnv("VITE_VERCEL_ANALYTICS", "true"); // build na Vercel
+});
+afterEach(() => vi.unstubAllEnvs());
 
 const renderTracker = () =>
   render(
@@ -28,6 +32,20 @@ describe("AnalyticsTracker (Vercel Web Analytics)", () => {
     act(() => saveConsent("accepted"));
     expect(screen.getByTestId("vercel-analytics")).toBeInTheDocument();
     act(() => saveConsent("essential_only"));
+    expect(screen.queryByTestId("vercel-analytics")).not.toBeInTheDocument();
+  });
+
+  it("fora da Vercel (Cloudflare Pages, Lovable) não monta o Vercel Analytics, nem com consentimento", () => {
+    vi.stubEnv("VITE_VERCEL_ANALYTICS", "false");
+    saveConsent("accepted");
+    renderTracker();
+    expect(screen.queryByTestId("vercel-analytics")).not.toBeInTheDocument();
+  });
+
+  it("sem a variável (build fora da Vercel / testes) também fica desligado", () => {
+    vi.stubEnv("VITE_VERCEL_ANALYTICS", undefined);
+    saveConsent("accepted");
+    renderTracker();
     expect(screen.queryByTestId("vercel-analytics")).not.toBeInTheDocument();
   });
 

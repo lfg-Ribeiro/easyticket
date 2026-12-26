@@ -6,9 +6,10 @@
 // Uso:  npm i --no-save @electric-sql/pglite
 //       node supabase/tests/referral.test.mjs
 //
-// "Drift shim": em produção existem o enum 'admin'/'validator' e a tabela event_organizers,
-// que não estão nas migrations do repositório — o helper os recria entre as migrations antigas
-// e as de cortesia/indicação, como no banco real.
+// Desde o Bloco 1 não há mais "drift shim": o enum 'admin'/'validator', a tabela
+// event_organizers e o resto do que o drizzle-kit aplicou em produção estão consolidados em
+// supabase/migrations (arquivos *_drizzle_000N_*). O banco de teste é montado só com as
+// migrations do repositório, em ordem — exatamente como um banco novo seria.
 // =====================================================================
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
@@ -44,21 +45,6 @@ alter default privileges in schema public grant all on sequences to anon, authen
 grant usage on schema public to anon, authenticated, service_role;
 `;
 
-// Deriva conhecida: produção tem esses itens, mas as migrations do repositório não
-export const PROD_DRIFT_SHIM = `
-alter type public.app_role add value if not exists 'admin';
-alter type public.app_role add value if not exists 'validator';
-create table if not exists public.event_organizers (
-  id uuid primary key default gen_random_uuid(),
-  event_id uuid not null references public.events(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  unique (event_id, user_id)
-);
-alter table public.event_organizers enable row level security;
-grant all on public.event_organizers to anon, authenticated, service_role;
-`;
-
 export async function applyMigrations(db, dir, { only } = {}) {
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
   const failures = [];
@@ -76,14 +62,11 @@ export async function newDb() {
   return db;
 }
 
-export async function buildDb({ shim = true } = {}) {
+/** Banco novo com TODAS as migrations do repositório, em ordem. `recent` = falhas (vazio = tudo aplicou). */
+export async function buildDb() {
   const db = await newDb();
   await db.exec(SUPABASE_DEFAULT_PRIVS);
-  // migrations "antigas" (anteriores às de cortesia/indicação)
-  const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
-  if (base.length) throw new Error("base migrations failed: " + JSON.stringify(base));
-  if (shim) await db.exec(PROD_DRIFT_SHIM);
-  const recent = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261118" });
+  const recent = await applyMigrations(db, MIGRATIONS_DIR);
   return { db, recent };
 }
 

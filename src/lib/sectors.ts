@@ -11,15 +11,16 @@
  */
 
 import { comboLabel, type ComboOffer } from "@/lib/combos";
+import { PLATFORM_FEE_MIN_PER_ORDER_CENTS, PLATFORM_FEE_RATE, calculatePlatformFeeCents } from "@/lib/financials";
 
 export const DEFAULT_SECTOR = "Geral";
 export const SECTOR_SUGGESTIONS = ["Pista", "VIP", "Camarote", "Backstage"] as const;
 export const SECTOR_NAME_MAX = 40;
 export const MAX_TICKETS_PER_ORDER = 10;
 
-/** Taxa de serviço por pedido: 5% do subtotal, mínimo de R$ 2,50 (salvo taxa absorvida). */
-export const SERVICE_FEE_RATE = 0.05;
-export const SERVICE_FEE_MIN_CENTS = 250;
+/** Taxa de serviço por pedido: 5% do subtotal, mínimo de R$ 2,50 (salvo taxa absorvida). Regra em src/lib/financials.ts. */
+export const SERVICE_FEE_RATE = PLATFORM_FEE_RATE;
+export const SERVICE_FEE_MIN_CENTS = PLATFORM_FEE_MIN_PER_ORDER_CENTS;
 
 /** Mesma normalização do banco (`normalize_sector_name`): apara, junta espaços, máx. 40, vazio => Geral. */
 export function normalizeSectorName(value: string | null | undefined): string {
@@ -125,9 +126,9 @@ export function sectorBadgeLabel(sector: string | null | undefined): string | nu
 export const toCents = (value: number) => Math.round(value * 100);
 export const fromCents = (cents: number) => cents / 100;
 
+/** Taxa somada ao total do comprador, em centavos (0 quando o organizador absorve a taxa). */
 export function serviceFeeCents(subtotalCents: number, feeAbsorbed = false): number {
-  if (feeAbsorbed || subtotalCents <= 0) return 0;
-  return Math.max(Math.round(subtotalCents * SERVICE_FEE_RATE), SERVICE_FEE_MIN_CENTS);
+  return feeAbsorbed ? 0 : calculatePlatformFeeCents(subtotalCents);
 }
 
 /** Quantidade escolhida por setor (chave = nome do setor) e por combo (chave = "combo:<id>"). */

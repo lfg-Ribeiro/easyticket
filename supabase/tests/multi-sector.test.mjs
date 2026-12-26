@@ -1,5 +1,5 @@
 // Testes SQL da Etapa 7.1 — múltiplos setores (Pista, VIP, Camarote…) — ver helpers/pglite.mjs para como rodar.
-import { MIGRATIONS_DIR, PROD_DRIFT_SHIM, SUPABASE_DEFAULT_PRIVS, applyMigrations, as, newDb } from "./helpers/pglite.mjs";
+import { MIGRATIONS_DIR, SUPABASE_DEFAULT_PRIVS, applyMigrations, as, newDb } from "./helpers/pglite.mjs";
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => { if (cond) { pass++; console.log("  ✓", name); } else { fail++; console.log("  ✗", name, extra); } };
@@ -12,7 +12,6 @@ const db = await newDb();
 await db.exec(SUPABASE_DEFAULT_PRIVS);
 const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
 if (base.length) throw new Error(JSON.stringify(base));
-await db.exec(PROD_DRIFT_SHIM);
 const before = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261118" && f < MIGRATION });
 ok("migrations anteriores aplicam", before.length === 0, JSON.stringify(before));
 

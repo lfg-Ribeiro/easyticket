@@ -8,8 +8,8 @@
 //
 // Cobre: trigger automático, RPCs (autorização/validação), RLS de tickets,
 // constraints e a garantia de zero distorção financeira (pedidos/estoque/receita).
-// "Drift shim": em produção existem o enum 'admin'/'validator' e a tabela
-// event_organizers, que não estão nas migrations do repositório — o teste os recria.
+// (Sem "drift shim" desde o Bloco 1: o enum 'admin'/'validator' e a tabela event_organizers
+//  estão consolidados em supabase/migrations/*_drizzle_000N_*.)
 // =====================================================================
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
@@ -63,29 +63,11 @@ alter default privileges in schema public grant all on sequences to anon, authen
 grant usage on schema public to anon, authenticated, service_role;
 `;
 
-// Deriva conhecida: produção tem esses itens, mas as migrations do repositório não
-const PROD_DRIFT_SHIM = `
-alter type public.app_role add value if not exists 'admin';
-alter type public.app_role add value if not exists 'validator';
-create table if not exists public.event_organizers (
-  id uuid primary key default gen_random_uuid(),
-  event_id uuid not null references public.events(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  unique (event_id, user_id)
-);
-alter table public.event_organizers enable row level security;
-grant all on public.event_organizers to anon, authenticated, service_role;
-`;
-
-async function buildDb({ shim = true, withCourtesy = true } = {}) {
+async function buildDb({ withCourtesy = true } = {}) {
   const db = await newDb();
   await db.exec(SUPABASE_DEFAULT_PRIVS);
   const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
   if (base.length) throw new Error("base migrations failed: " + JSON.stringify(base));
-  if (shim) {
-    await db.exec(PROD_DRIFT_SHIM);
-  }
   let courtesy = [];
   if (withCourtesy) {
     courtesy = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f.startsWith("20261118") });
@@ -117,7 +99,7 @@ const VALID_CPF = "529.982.247-25";      // válido
 const VALID_CPF_2 = "111.444.777-35";    // válido
 const BAD_CPF = "111.111.111-11";
 
-const { db } = await buildDb({ shim: true });
+const { db } = await buildDb();
 const q = (sql, p) => db.query(sql, p);
 
 async function mkUser(email, { confirmed = true, name = "", cpf = null } = {}) {
@@ -323,8 +305,9 @@ const after = {
 ok("nenhum pedido criado por cortesias", after.orders === before.orders);
 ok("estoque dos lotes pagos intacto", after.avail === before.avail);
 ok("receita e ingressos vendidos (por pedidos) intactos", after.revenue === before.revenue && after.sold === before.sold);
-// (desde 20261201230000 a função tem o parâmetro p_event_ids e a receita é o subtotal, sem a taxa: 100, não 105)
-ok("get_sales_by_day ignora cortesias", await (async () => { const r = await q("select coalesce(sum(tickets_sold),0)::int n, coalesce(sum(revenue),0)::numeric n2 from public.get_sales_by_day(now() - interval '1 day', now() + interval '1 day', null::uuid[])"); return Number(r.rows[0].n) === 2 && Number(r.rows[0].n2) === 100; })());
+// (desde 20261201230000 a função tem o parâmetro p_event_ids e a receita é o subtotal, sem a taxa: 100, não 105;
+//  desde 20261222121000 ela só soma o que o chamador pode ver — aqui, um admin, que vê a plataforma toda)
+ok("get_sales_by_day ignora cortesias", await (async () => { const r = await as(db, claims(adm, "adm@x.com"), () => q("select coalesce(sum(tickets_sold),0)::int n, coalesce(sum(revenue),0)::numeric n2 from public.get_sales_by_day(now() - interval '1 day', now() + interval '1 day', null::uuid[])")); return Number(r.rows[0].n) === 2 && Number(r.rows[0].n2) === 100; })());
 ok("há muitas cortesias no banco (para o teste ser relevante)", await num(db, "select count(*) n from public.tickets where is_complimentary") > 25);
 
 console.log(`\nRESULTADO: ${pass} passaram, ${fail} falharam`);

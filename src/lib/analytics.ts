@@ -76,6 +76,14 @@ function clearGaCookies() {
   }
 }
 
+/**
+ * Vercel Web Analytics só existe nos deploys da Vercel (/_vercel/insights). O vite.config.ts grava
+ * VITE_VERCEL_ANALYTICS="true" só em build na Vercel — no Cloudflare Pages fica desligado.
+ */
+export function isVercelAnalyticsEnabled(): boolean {
+  return import.meta.env.VITE_VERCEL_ANALYTICS === "true";
+}
+
 /** Carrega o GA4 (uma vez). Só chame com consentimento. */
 function loadGa(id: string) {
   if (loadedId === id) return;

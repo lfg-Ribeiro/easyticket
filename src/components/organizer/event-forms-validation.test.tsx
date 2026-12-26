@@ -154,6 +154,28 @@ describe("CreateEventForm – validação por etapa", () => {
     const ids = Array.from(document.querySelectorAll('input[id^="batch-"][id$="-price"]')).map((el) => el.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it("etapa 3: o exemplo de taxas sai da regra única (src/lib/financials.ts), com e sem taxa absorvida", () => {
+    renderForm();
+    fillStepOne();
+    fireEvent.click(screen.getByRole("button", { name: /próximo: ingressos/i }));
+    change("batch-1-price", "30");
+    change("batch-1-quantity", "100");
+    fireEvent.click(screen.getByRole("button", { name: /próximo: taxas/i }));
+
+    expect(screen.getByText(/Mínimo de R\$ 2,50 por pedido/)).toBeInTheDocument();
+    const example = screen.getByTestId("fee-example");
+    expect(example).toHaveTextContent(/Exemplo para ingresso de R\$\s100,00/);
+    expect(example).toHaveTextContent(/Taxa de serviço \(5%\)\s*R\$\s5,00/);
+    expect(example).toHaveTextContent(/Total pago pelo cliente\s*R\$\s105,00/);
+    expect(example).toHaveTextContent(/Você recebe\s*R\$\s100,00/);
+
+    const absorb = within(screen.getByText("Absorver taxa").closest("div.flex.items-center") as HTMLElement).getByRole("switch");
+    fireEvent.click(absorb);
+    expect(example).toHaveTextContent(/Absorvida por você/);
+    expect(example).toHaveTextContent(/Total pago pelo cliente\s*R\$\s100,00/);
+    expect(example).toHaveTextContent(/Você recebe\s*R\$\s95,00/);
+  });
 });
 
 describe("EditEventForm – validação inline", () => {

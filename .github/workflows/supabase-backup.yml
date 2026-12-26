@@ -1,0 +1,126 @@
+# Backup diário do banco do Supabase: pg_dump → gzip → gpg (AES-256, senha simétrica) → artefato
+# do GitHub Actions guardado por 30 dias. Como configurar, baixar e restaurar: docs/infra-backups.md
+#
+# Segredos (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL     — string de conexão do "Session pooler" (IPv4, porta 5432)
+#   BACKUP_PASSPHRASE   — senha longa usada para criptografar (guarde num gerenciador de senhas)
+# Sem os segredos o job termina com um aviso (não falha), para não gerar alerta todo dia.
+name: Backup diário do Supabase
+
+on:
+  workflow_dispatch:
+  schedule:
+    # 06:17 UTC = 03:17 em Brasília (fora do pico e fora do minuto 0, quando a fila do GitHub lota)
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: pg_dump → gzip → gpg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Conferir segredos
+        id: check
+        shell: bash
+        run: |
+          missing=()
+          [ -n "${SUPABASE_DB_URL}" ] || missing+=("SUPABASE_DB_URL")
+          [ -n "${BACKUP_PASSPHRASE}" ] || missing+=("BACKUP_PASSPHRASE")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning title=Backup não executado::Segredo(s) ausente(s): ${missing[*]}. Cadastre em Settings → Secrets and variables → Actions (veja docs/infra-backups.md)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${#BACKUP_PASSPHRASE}" -lt 24 ]; then
+            echo "::warning title=Senha do backup curta::BACKUP_PASSPHRASE tem menos de 24 caracteres. Use uma senha longa e aleatória (veja docs/infra-backups.md)."
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar o pg_dump da mesma versão do servidor
+        id: pg
+        if: steps.check.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common ca-certificates curl >/dev/null
+          # repositório oficial do PostgreSQL (PGDG), com todas as versões do cliente
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          num="$(psql "$SUPABASE_DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c 'show server_version_num')"
+          major=$(( num / 10000 ))
+          sudo apt-get install -y -qq "postgresql-client-${major}" >/dev/null
+          echo "bin=/usr/lib/postgresql/${major}/bin" >> "$GITHUB_OUTPUT"
+          echo "Servidor PostgreSQL ${major} (${num})"
+          "/usr/lib/postgresql/${major}/bin/pg_dump" --version
+
+      - name: Gerar o backup criptografado
+        id: dump
+        if: steps.check.outputs.ready == 'true'
+        shell: bash
+        env:
+          PG_BIN: ${{ steps.pg.outputs.bin }}
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          plain="${RUNNER_TEMP}/easyticket-${stamp}.sql"
+          out="easyticket-supabase-${stamp}.sql.gz.gpg"
+
+          # Schemas internos do Supabase ficam de fora (são recriados pela plataforma e alguns dão
+          # "permission denied" ao usuário postgres). Ficam: public, auth (contas), storage
+          # (buckets) e o histórico de migrations. Tokens de sessão não entram no backup.
+          "${PG_BIN}/pg_dump" "$SUPABASE_DB_URL" \
+            --format=plain --no-owner --quote-all-identifiers \
+            --exclude-schema=extensions --exclude-schema=graphql --exclude-schema=graphql_public \
+            --exclude-schema=pgbouncer --exclude-schema=pgsodium --exclude-schema=pgsodium_masks \
+            --exclude-schema=realtime --exclude-schema=_realtime --exclude-schema=supabase_functions \
+            --exclude-schema=vault --exclude-schema=net --exclude-schema=cron \
+            --exclude-schema=_analytics --exclude-schema=_supavisor \
+            --exclude-table-data=auth.sessions --exclude-table-data=auth.refresh_tokens \
+            --exclude-table-data=auth.mfa_amr_claims --exclude-table-data=auth.flow_state \
+            --exclude-table-data=auth.one_time_tokens --exclude-table-data=auth.audit_log_entries \
+            --file "$plain"
+
+          # dump inteiro? (o pg_dump escreve esta linha no fim; arquivo truncado = job falha)
+          grep -q "PostgreSQL database dump complete" < <(tail -n 5 "$plain")
+          tables="$(grep -c '^COPY "public"\.' "$plain" || true)"
+
+          gzip -9 "$plain"
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase-file <(printf '%s' "$BACKUP_PASSPHRASE") \
+            --output "$out" "${plain}.gz"
+          shred -u "${plain}.gz" 2>/dev/null || rm -f "${plain}.gz"
+          sha256sum "$out" > "${out}.sha256"
+
+          echo "file=${out}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Backup do Supabase"
+            echo "- Arquivo: \`${out}\` ($(du -h "$out" | cut -f1))"
+            echo "- SHA-256: \`$(cut -d' ' -f1 "${out}.sha256")\`"
+            echo "- Tabelas do schema public no backup: ${tables}"
+            echo "- $("${PG_BIN}/pg_dump" --version)"
+            echo "- Artefato guardado por 30 dias. Para restaurar: docs/infra-backups.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar como artefato (30 dias)
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: supabase-backup-${{ github.run_id }}
+          path: |
+            ${{ steps.dump.outputs.file }}
+            ${{ steps.dump.outputs.file }}.sha256
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0

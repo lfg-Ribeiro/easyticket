@@ -1,0 +1,16 @@
+# Cloudflare Pages — cabeçalhos HTTP dos arquivos estáticos (o app e /assets).
+# Atenção: o Cloudflare NÃO aplica este arquivo às respostas geradas pelas Functions
+# (functions/event/[[slug]].ts e functions/sitemap-eventos.xml.ts) — elas definem os mesmos
+# cabeçalhos no código (cloudflare/pages.ts → SECURITY_HEADERS). Se mudar aqui, mude lá.
+# HSTS e CSP ficaram de fora de propósito: ver docs/cloudflare-pages-migration.md.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+
+# JS/CSS/fontes do Vite têm hash no nome: podem ficar em cache "para sempre".
+# (O HTML continua com o padrão do Pages — sempre revalidado — para cada deploy aparecer na hora.)
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,0 +1,14 @@
+# Cloudflare Pages — redirecionamentos (uma regra por linha: origem destino [código]).
+#
+# SPA: NÃO existe a regra "/* /index.html 200" aqui, de propósito.
+#  - Sem um 404.html na raiz do build, o Cloudflare Pages já serve o index.html para qualquer
+#    caminho sem arquivo (/event/x, /tickets, /obrigado…) — o React Router cuida da rota.
+#  - A regra curinga para /index.html é marcada pelo Cloudflare como "loop infinito": no Pages
+#    ela é ignorada (com aviso no build); no Workers ela bloqueia o deploy (erro 10021).
+#  - Não crie public/404.html: ele desliga esse fallback de SPA.
+#
+# As Functions (/event/*, /sitemap-eventos.xml) têm precedência e não passam por este arquivo:
+# regras para esses caminhos ficam no código, em functions/.
+#
+# Exemplo de redirecionamento permanente de um caminho antigo:
+# /pagina-antiga /pagina-nova 301

@@ -1,19 +1,22 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarPlus, Check, Home, Loader2, MapPin, Share2 } from "lucide-react";
+import { CalendarPlus, Check, CircleX, Clock, Home, Loader2, MapPin, Share2, TimerOff } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { OfflineTip } from "@/components/tickets/OfflineTip";
 import { WalletButton } from "@/components/tickets/WalletButton";
 import { OrderSummaryCard, type PurchaseEventInfo } from "@/components/purchase/OrderSummaryCard";
 import { PurchaseFallback } from "@/components/purchase/PurchaseFallback";
 import { TicketAccessCard } from "@/components/purchase/TicketAccessCard";
+import { PaymentStatusNotice } from "@/components/purchase/PaymentStatusNotice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
-import { isPaymentConfirmed } from "@/lib/payment-status";
+import { isPaidOrderStatus } from "@/lib/payment-status";
+import { usePaymentPolling } from "@/hooks/usePaymentPolling";
+import { getEventPath } from "@/lib/eventUrl";
 import { buildEventUrl, formatOrderRef, readPurchaseParams } from "@/lib/purchase";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
@@ -30,6 +33,8 @@ interface OrderInfo {
   quantity: number;
   total_amount: number;
   transaction_id: string | null;
+  payment_status?: string | null;
+  created_at?: string | null;
 }
 
 function PurchaseSkeleton() {
@@ -66,10 +71,6 @@ export default function PurchaseSuccess() {
   const [order, setOrder] = useState<OrderInfo | null>(null);
   const [qrCodes, setQrCodes] = useState<string[]>(qrCodeFromUrl ? [qrCodeFromUrl] : []);
   const [batchName, setBatchName] = useState(params.batchName);
-  const [paymentStatus, setPaymentStatus] = useState<"pending" | "confirmed">(
-    paymentId ? "pending" : "confirmed"
-  );
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Pedido + evento. O pedido é "melhor esforço": para convidados o RLS pode bloquear a leitura,
   // e nesse caso a página continua funcionando com os dados que vieram na URL.
@@ -83,7 +84,7 @@ export default function PurchaseSuccess() {
       if (orderId) {
         const { data } = await supabase
           .from("orders")
-          .select("event_id, buyer_name, buyer_email, quantity, total_amount, transaction_id")
+          .select("event_id, buyer_name, buyer_email, quantity, total_amount, transaction_id, payment_status, created_at")
           .eq("id", orderId)
           .maybeSingle();
         if (!active) return;
@@ -159,41 +160,30 @@ export default function PurchaseSuccess() {
     };
   }, [orderId, qrCodeFromUrl, params.batchName]);
 
-  // Polling for Asaas payment confirmation
-  useEffect(() => {
-    if (!paymentId || paymentStatus === "confirmed") return;
+  // Confirmação do PIX (Asaas): janela de 15 min, intervalo progressivo (5 s → 10 s → 15 s),
+  // pausa com a aba escondida e "Verificar pagamento agora" quando o tempo acaba.
+  const createdAtMs = order?.created_at ? Date.parse(order.created_at) : null;
+  const orderAlreadyPaid = isPaidOrderStatus(order?.payment_status);
+  const payment = usePaymentPolling({
+    paymentId,
+    orderId,
+    createdAt: Number.isFinite(createdAtMs) ? createdAtMs : null,
+    enabled: !loading && Boolean(eventData),
+    alreadyConfirmed: orderAlreadyPaid,
+  });
+  const confirmed = !paymentId || orderAlreadyPaid || payment.state === "confirmed";
+  const pendingNotice =
+    !confirmed &&
+    (payment.state === "paused" || payment.state === "timeout" || payment.state === "expired" || payment.state === "failed")
+      ? payment.state
+      : null;
 
-    let active = true;
-
-    const checkStatus = async () => {
-      try {
-        const { data, error } = await supabase.functions.invoke("check-payment-status", {
-          body: { payment_id: paymentId, order_id: orderId },
-        });
-        if (!active) return;
-        if (error) {
-          console.error("Payment status check error:", error);
-          return;
-        }
-        if (isPaymentConfirmed(data)) {
-          setPaymentStatus("confirmed");
-          if (pollingRef.current) clearInterval(pollingRef.current);
-        }
-      } catch (err) {
-        console.error("Polling error:", err);
-      }
-    };
-
-    checkStatus();
-    pollingRef.current = setInterval(checkStatus, 5000);
-
-    return () => {
-      active = false;
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
-  }, [paymentId, orderId, paymentStatus]);
-
-  const confirmed = paymentStatus === "confirmed";
+  const handleCheckNow = async () => {
+    const phase = await payment.checkNow();
+    if (phase === "pending") {
+      toast({ title: "Ainda não recebemos a confirmação", description: "Assim que o banco confirmar, seus ingressos aparecem aqui e em Meus Ingressos." });
+    }
+  };
 
   // Compra confirmada: estoque/preço da vitrine e do evento, "Meus Ingressos" e o painel saem
   // do cache e recarregam na próxima visita (sem mostrar dados de antes da compra).
@@ -224,6 +214,15 @@ export default function PurchaseSuccess() {
   const buyerEmail = order?.buyer_email || params.email;
   const quantity = order?.quantity ?? params.quantity;
   const total = order ? Number(order.total_amount) : params.total;
+  const headline = confirmed
+    ? "Compra confirmada!"
+    : payment.state === "timeout"
+      ? "Aguardando a confirmação do PIX"
+      : payment.state === "expired"
+        ? "Pagamento não identificado"
+        : payment.state === "failed"
+          ? "Pagamento não aprovado"
+          : "Processando pagamento…";
 
   const generateGoogleCalendarUrl = () => {
     if (!eventData) return "#";
@@ -307,13 +306,23 @@ export default function PurchaseSuccess() {
             )}
             <div
               className={`relative flex h-20 w-20 items-center justify-center rounded-full ring-4 animate-scale-in ${
-                confirmed ? "bg-success/10 ring-success/20" : "bg-primary/10 ring-primary/20"
+                confirmed
+                  ? "bg-success/10 ring-success/20"
+                  : payment.state === "failed"
+                    ? "bg-destructive/10 ring-destructive/20"
+                    : "bg-primary/10 ring-primary/20"
               }`}
             >
               {confirmed ? (
                 <Check className="h-10 w-10 text-success" strokeWidth={3} aria-hidden="true" />
-              ) : (
+              ) : payment.state === "failed" ? (
+                <CircleX className="h-10 w-10 text-destructive" aria-hidden="true" />
+              ) : payment.state === "expired" ? (
+                <TimerOff className="h-10 w-10 text-primary" aria-hidden="true" />
+              ) : payment.state === "polling" ? (
                 <Loader2 className="h-10 w-10 animate-spin text-primary" aria-hidden="true" />
+              ) : (
+                <Clock className="h-10 w-10 text-primary" aria-hidden="true" />
               )}
             </div>
           </div>
@@ -323,33 +332,47 @@ export default function PurchaseSuccess() {
               Pagamento aprovado
             </Badge>
           )}
-          <h1 className="text-2xl font-bold text-foreground">
-            {confirmed ? "Compra confirmada!" : "Processando pagamento…"}
-          </h1>
+          <h1 className="text-2xl font-bold text-foreground">{headline}</h1>
           {orderRef && (
             <p className="text-xs text-muted-foreground">
               Pedido <span className="font-mono font-semibold text-foreground">{orderRef}</span>
             </p>
           )}
-          <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
-            {confirmed ? (
-              <>
-                Seus ingressos já estão vinculados à sua conta e ao CPF informado na compra
-                {buyerEmail ? (
-                  <>
-                    {" "}e foram enviados para <span className="font-semibold text-foreground">{buyerEmail}</span>
-                  </>
-                ) : null}
-                .
-              </>
-            ) : (
-              <>
-                Estamos aguardando a confirmação do seu pagamento PIX. Isso pode levar alguns instantes.
-                <span className="mt-1 block text-xs">Verificando automaticamente a cada 5 segundos.</span>
-              </>
-            )}
-          </p>
+          {(confirmed || payment.state === "polling" || payment.state === "paused") && (
+            <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
+              {confirmed ? (
+                <>
+                  Seus ingressos já estão vinculados à sua conta e ao CPF informado na compra
+                  {buyerEmail ? (
+                    <>
+                      {" "}e foram enviados para <span className="font-semibold text-foreground">{buyerEmail}</span>
+                    </>
+                  ) : null}
+                  .
+                </>
+              ) : (
+                <>
+                  Estamos aguardando a confirmação do seu pagamento PIX. Isso pode levar alguns instantes.
+                  {payment.state === "polling" && (
+                    <span className="mt-1 block text-xs">Verificamos automaticamente — não precisa recarregar a página.</span>
+                  )}
+                </>
+              )}
+            </p>
+          )}
         </header>
+
+        {pendingNotice && (
+          <div className="animate-fade-up">
+            <PaymentStatusNotice
+              state={pendingNotice}
+              checking={payment.checking}
+              coolingDown={payment.coolingDown}
+              onCheckNow={handleCheckNow}
+              eventHref={eventId ? getEventPath({ id: eventId, slug: eventSlug }) : null}
+            />
+          </div>
+        )}
 
         <div className="animate-fade-up" style={{ animationDelay: "100ms" }}>
           <OrderSummaryCard
@@ -363,9 +386,11 @@ export default function PurchaseSuccess() {
           />
         </div>
 
-        <div className="animate-fade-up" style={{ animationDelay: "200ms" }}>
-          <TicketAccessCard qrCodes={qrCodes} quantity={quantity} confirmed={confirmed} email={buyerEmail} />
-        </div>
+        {payment.state !== "failed" && (
+          <div className="animate-fade-up" style={{ animationDelay: "200ms" }}>
+            <TicketAccessCard qrCodes={qrCodes} quantity={quantity} confirmed={confirmed} email={buyerEmail} />
+          </div>
+        )}
 
         <div className="animate-fade-up space-y-3" style={{ animationDelay: "300ms" }}>
           <div className="grid grid-cols-2 gap-3">

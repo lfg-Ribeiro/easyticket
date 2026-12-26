@@ -211,6 +211,71 @@ describe("PurchaseSuccess", () => {
     }, 12000);
   });
 
+  describe("PIX: polling limitado e avisos (Bloco 1)", () => {
+    it("enquanto verifica: texto sem 'a cada 5 segundos' (o intervalo agora é progressivo)", async () => {
+      invoke.mockResolvedValue({ data: { status: "pending" }, error: null });
+      renderPage(`${FULL_QUERY}&paymentId=pay_1`);
+      expect(await screen.findByText(/Verificamos automaticamente/i)).toBeInTheDocument();
+      expect(screen.queryByText(/a cada 5 segundos/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("payment-status-notice")).not.toBeInTheDocument();
+    });
+
+    it("pedido já confirmado no banco: não chama check-payment-status (sem e-mail duplicado)", async () => {
+      tables.orders = {
+        event_id: "e1",
+        buyer_name: "Ana Souza",
+        buyer_email: "ana@email.com",
+        quantity: 1,
+        total_amount: 52.5,
+        transaction_id: "TXN-DB",
+        payment_status: "confirmed",
+        created_at: new Date().toISOString(),
+      };
+      renderPage(`${FULL_QUERY}&paymentId=pay_1`);
+      expect(await screen.findByRole("heading", { level: 1, name: "Compra confirmada!" })).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it("PIX vencido (OVERDUE): para, mostra aviso calmo e 'Verificar pagamento agora' reconhece pagamento atrasado", async () => {
+      invoke.mockResolvedValueOnce({ data: { status: "overdue", asaas_status: "OVERDUE" }, error: null });
+      invoke.mockResolvedValue({ data: { status: "confirmed", asaas_status: "RECEIVED" }, error: null });
+      renderPage(`${FULL_QUERY}&paymentId=pay_1`);
+
+      expect(await screen.findByRole("heading", { level: 1, name: "Pagamento não identificado" })).toBeInTheDocument();
+      const notice = screen.getByTestId("payment-status-notice");
+      expect(notice).toHaveTextContent("O prazo deste PIX terminou");
+      expect(screen.getByRole("link", { name: "Voltar ao evento" })).toHaveAttribute("href", "/event/e1");
+      expect(invoke).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole("button", { name: "Verificar pagamento agora" }));
+      expect(await screen.findByRole("heading", { level: 1, name: "Compra confirmada!" })).toBeInTheDocument();
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId("payment-status-notice")).not.toBeInTheDocument();
+    });
+
+    it("clique com PIX ainda pendente: avisa sem alarde e continua no aviso", async () => {
+      invoke.mockResolvedValueOnce({ data: { status: "overdue", asaas_status: "OVERDUE" }, error: null });
+      invoke.mockResolvedValue({ data: { status: "overdue", asaas_status: "OVERDUE" }, error: null });
+      renderPage(`${FULL_QUERY}&paymentId=pay_1`);
+      fireEvent.click(await screen.findByRole("button", { name: "Verificar pagamento agora" }));
+      await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+      expect(screen.getByTestId("payment-status-notice")).toHaveAttribute("data-state", "expired");
+    });
+
+    it("pagamento estornado/recusado: 'Pagamento não aprovado', sem QR e sem verificar de novo", async () => {
+      invoke.mockResolvedValue({ data: { status: "refunded", asaas_status: "REFUNDED" }, error: null });
+      renderPage(`${FULL_QUERY}&paymentId=pay_1`);
+      expect(await screen.findByRole("heading", { level: 1, name: "Pagamento não aprovado" })).toBeInTheDocument();
+      expect(screen.getByTestId("payment-status-notice")).toHaveTextContent("Nenhum ingresso foi emitido");
+      expect(screen.queryByRole("button", { name: "Verificar pagamento agora" })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Fale com o suporte" })).toHaveAttribute("href", expect.stringMatching(/^mailto:/));
+      expect(screen.queryByRole("img", { name: /QR Code/ })).not.toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(invoke).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("estados de erro", () => {
     it("sem parâmetros: mostra um cartão amigável com caminhos para /tickets e /", async () => {
       renderPage("");

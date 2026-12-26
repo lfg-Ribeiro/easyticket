@@ -45,6 +45,7 @@ import type { Event } from "@/types/event";
 import { isPaymentConfirmed } from "@/lib/payment-status";
 import { getMetaBrowserIds, trackMetaEvent } from "@/lib/metaPixel";
 import { useSectorCart } from "@/hooks/useSectorCart";
+import { calculateOrderTotals } from "@/lib/financials";
 import {
   CheckoutSummary,
   SectorTicketSelector,
@@ -102,7 +103,13 @@ export function CheckoutDrawer({
   const sectorCart = useSectorCart(event);
   const { cart } = sectorCart;
   const quantity = cart.quantity;
-  const total = cart.total;
+  // Total exibido, enviado ao GA4 e usado como fallback do valor do Pix/cartão: regra única de
+  // src/lib/financials.ts (5%, mín. R$ 2,50 por pedido) — o mesmo valor que a RPC grava.
+  const { buyerTotal: total } = calculateOrderTotals({
+    subtotal: cart.subtotal,
+    feeAbsorbed: !!event.feeAbsorbed,
+    paymentMethod,
+  });
 
   const formatCurrency = (value: number) =>
     new Intl.NumberFormat("pt-BR", {

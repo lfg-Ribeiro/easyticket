@@ -7,7 +7,7 @@ const ok = (name, cond, extra = "") => { if (cond) { pass++; console.log("  ✓"
 async function err(fn) { try { await fn(); return null; } catch (e) { return { code: e.code, message: String(e.message), hint: e.hint }; } }
 
 const MIGRATION = "20261204180000_ticket_combos.sql";
-const { db, recent } = await buildDb({ shim: true });
+const { db, recent } = await buildDb();
 ok("todas as migrations aplicam (inclusive a de combos)", recent.length === 0, JSON.stringify(recent));
 ok("migration de combos é idempotente", (await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f === MIGRATION })).length === 0);
 

@@ -1,6 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/purchase";
+import { serviceFeeLabel } from "@/lib/financials";
 import { maxForCombo, maxForSector, type CartSummary, type SectorOffer } from "@/lib/sectors";
 import { comboIncludesLabel, comboLabel, type ComboOffer } from "@/lib/combos";
 import { ComboBadge } from "@/components/tickets/ComboBadge";
@@ -263,7 +264,7 @@ export function CheckoutSummary({ cart, single, feeAbsorbed }: { cart: CartSumma
         <span>{formatBRL(cart.subtotal)}</span>
       </div>
       <div className="flex justify-between text-sm">
-        <span className="text-muted-foreground">{feeAbsorbed ? "Taxa de serviço" : "Taxa de serviço (5%)"}</span>
+        <span className="text-muted-foreground">{serviceFeeLabel({ subtotal: cart.subtotal, feeAbsorbed })}</span>
         <span>{feeAbsorbed ? "Grátis" : formatBRL(cart.serviceFee)}</span>
       </div>
       <div className="flex justify-between pt-2 border-t border-border">
