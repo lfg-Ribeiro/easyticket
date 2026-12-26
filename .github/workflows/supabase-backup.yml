@@ -9,9 +9,9 @@ name: Backup diário do Supabase
 
 on:
   workflow_dispatch:
-  schedule:
-    # 06:17 UTC = 03:17 em Brasília (fora do pico e fora do minuto 0, quando a fila do GitHub lota)
-    - cron: "17 6 * * *"
+    # schedule:
+    # 06:17 UTC = 03:17 em Brasília
+    # - cron: "17 6 * * *"
 
 permissions:
   contents: read
