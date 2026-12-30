@@ -1,6 +1,22 @@
 import "@testing-library/jest-dom";
 import { vi } from "vitest";
 
+// Node 25+ traz localStorage/sessionStorage/Storage próprios, que só funcionam com
+// --localstorage-file e passam por cima dos do jsdom no Vitest ("localStorage.clear is not a
+// function" / "Cannot read properties of undefined (reading 'clear')"). Os testes usam sempre os
+// do jsdom — como no navegador — em qualquer versão do Node.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window & typeof globalThis } }).jsdom?.window;
+if (jsdomWindow) {
+  const targets = new Set<object>([globalThis, window]);
+  for (const key of ["localStorage", "sessionStorage", "Storage"] as const) {
+    const value = jsdomWindow[key];
+    if (!value) continue;
+    for (const target of targets) {
+      Object.defineProperty(target, key, { configurable: true, enumerable: true, writable: true, value });
+    }
+  }
+}
+
 Object.defineProperty(window, "matchMedia", {
   writable: true,
   value: (query: string) => ({

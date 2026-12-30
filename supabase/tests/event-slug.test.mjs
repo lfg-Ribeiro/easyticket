@@ -10,12 +10,13 @@ async function err(fn) { try { await fn(); return null; } catch (e) { return { c
 const MIGRATION = "20261202120000_add_event_slug.sql";
 const sqlOf = (f) => fs.readFileSync(path.join(MIGRATIONS_DIR, f), "utf8");
 
-// --- Banco "legado": tudo, menos a migration do slug (eventos já existentes sem slug) ---
+// --- Banco "legado": as migrations anteriores à do slug (eventos já existentes sem slug).
+//     As posteriores entram depois do backfill — algumas usam events.slug (ex.: 20261230120000). ---
 const db = await newDb();
 await db.exec(SUPABASE_DEFAULT_PRIVS);
 const base = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f < "20261118" });
 if (base.length) throw new Error(JSON.stringify(base));
-const before = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261118" && f !== MIGRATION });
+const before = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f >= "20261118" && f < MIGRATION });
 ok("migrations anteriores aplicam", before.length === 0, JSON.stringify(before));
 
 const q = (sql, p) => db.query(sql, p);
@@ -50,6 +51,9 @@ ok("o trigger de updated_at voltou a funcionar", await (async () => {
   await q("update public.events set venue='Arena 2' where id=$1", [legacyA]);
   return (await q("select updated_at from public.events where id=$1", [legacyA])).rows[0].updated_at.getTime() > t0;
 })());
+
+const later = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f > MIGRATION });
+ok("migrations posteriores aplicam por cima", later.length === 0, JSON.stringify(later));
 
 console.log("\n== Idempotência");
 const again = await applyMigrations(db, MIGRATIONS_DIR, { only: (f) => f === MIGRATION });

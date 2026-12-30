@@ -690,6 +690,24 @@ export type Database = {
           tickets_sold: number
         }[]
       }
+      get_my_ticket_events: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          category: string
+          cover_image_url: string
+          deleted_at: string
+          description: string
+          event_date: string
+          event_end_time: string
+          event_time: string
+          id: string
+          location: string
+          published: boolean
+          slug: string
+          title: string
+          venue: string
+        }[]
+      }
       get_sales_by_hour: {
         Args: { end_date: string; p_event_ids?: string[]; start_date: string }
         Returns: {
