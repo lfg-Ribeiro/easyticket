@@ -393,6 +393,25 @@ export type Database = {
         }
         Relationships: []
       }
+      rate_limits: {
+        Row: {
+          hits: number
+          key_hash: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          hits?: number
+          key_hash: string
+          window_start?: string
+        }
+        Update: {
+          hits?: number
+          key_hash?: string
+          window_start?: string
+        }
+        Relationships: []
+      }
       ticket_batches: {
         Row: {
           available_quantity: number
@@ -661,6 +680,10 @@ export type Database = {
         Args: { _event_id: string }
         Returns: boolean
       }
+      check_rate_limit: {
+        Args: { p_key: string; p_max: number; p_window_seconds: number }
+        Returns: boolean
+      }
       cleanup_expired_orders: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -682,14 +705,6 @@ export type Database = {
         Args: { p_event_id: string; p_ref_code: string }
         Returns: string
       }
-      get_sales_by_day: {
-        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
-        Returns: {
-          revenue: number
-          sale_date: string
-          tickets_sold: number
-        }[]
-      }
       get_my_ticket_events: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -706,6 +721,14 @@ export type Database = {
           slug: string
           title: string
           venue: string
+        }[]
+      }
+      get_sales_by_day: {
+        Args: { end_date: string; p_event_ids?: string[]; start_date: string }
+        Returns: {
+          revenue: number
+          sale_date: string
+          tickets_sold: number
         }[]
       }
       get_sales_by_hour: {
