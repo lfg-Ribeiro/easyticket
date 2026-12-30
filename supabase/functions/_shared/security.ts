@@ -107,3 +107,11 @@ export function randomHex(bytes = 4): string {
   crypto.getRandomValues(buffer);
   return Array.from(buffer, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
+
+/** Id de cobrança do Asaas (ex.: pay_0_nmeolo2uu3ksvx; no modo de teste, pay_mock_...). */
+export const isAsaasPaymentId = (value: unknown): boolean =>
+  typeof value === "string" && /^pay_[A-Za-z0-9_]{4,64}$/.test(value);
+
+/** UUID (ids de pedido, evento etc.). */
+export const isUuid = (value: unknown): boolean =>
+  typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

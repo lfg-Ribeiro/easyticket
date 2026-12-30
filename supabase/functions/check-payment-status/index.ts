@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendMetaPurchase } from "../_shared/metaCapi.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
-import { escapeHtml, isPaidAsaasStatus, maskEmail, paymentBelongsToOrder } from "../_shared/security.ts";
+import { escapeHtml, isAsaasPaymentId, isPaidAsaasStatus, isUuid, maskEmail, paymentBelongsToOrder } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,7 +20,9 @@ serve(async (req) => {
     const { payment_id, order_id } = await req.json();
 
     // Os dois são obrigatórios: o pedido só é confirmado se a cobrança do Asaas for DESTE pedido.
-    if (!payment_id || !order_id) {
+    // Formato fechado: o payment_id vai para a URL do Asaas, então nada de "/", "?" ou "..";
+    // order_id é sempre um UUID.
+    if (!payment_id || !order_id || !isAsaasPaymentId(payment_id) || !isUuid(order_id)) {
       return new Response(
         JSON.stringify({ error: "payment_id e order_id são obrigatórios" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -43,7 +45,7 @@ serve(async (req) => {
     }
 
     // Query Asaas for payment status
-    const asaasRes = await fetch(`${baseUrl}/payments/${payment_id}`, {
+    const asaasRes = await fetch(`${baseUrl}/payments/${encodeURIComponent(payment_id)}`, {
       headers: { access_token: asaasApiKey },
     });
 

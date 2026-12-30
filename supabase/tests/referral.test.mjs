@@ -84,7 +84,10 @@ ok("produtor de OUTRO evento não cadastra (RLS)", (await err(() => ins(O, evA, 
 ok("comprador comum não cadastra", (await err(() => ins(claims(buyer, "buyer@x.com"), evA, "X", "x")))?.code === "42501");
 ok("anon não cadastra", !!(await err(() => ins(null, evA, "X", "x"))));
 ok("admin (role) cadastra em qualquer evento", (await ins(claims(adm, "adm@x.com"), evB, "Atlética B", "atletica_b", 0)).rows.length === 1);
-ok("master cadastra", (await ins(claims(master, "lribeiro@easyticket.com"), evB, "Master Promo", "master_promo")).rows.length === 1);
+// Acesso pelo cargo, não pelo e-mail do token (20261230190000_security_roles_hardening)
+ok("e-mail do master SEM cargo admin não cadastra", (await err(() => ins(claims(master, "lribeiro@easyticket.com"), evB, "Master Promo", "master_promo")))?.code === "42501");
+await addRole(master, "admin");
+ok("master (com o cargo admin, como em produção) cadastra", (await ins(claims(master, "lribeiro@easyticket.com"), evB, "Master Promo", "master_promo")).rows.length === 1);
 ok("(event_id, ref_code) é único", (await err(() => ins(A, evA, "Duplicada", "atletica_engenharia")))?.code === "23505");
 ok("mesmo código em OUTRO evento é permitido", (await ins(claims(adm, "adm@x.com"), evB, "Atlética Engenharia", "atletica_engenharia")).rows.length === 1);
 ok("comissão acima de 100 é recusada", (await err(() => ins(A, evA, "Alta", "alta", 100.01)))?.code === "23514");

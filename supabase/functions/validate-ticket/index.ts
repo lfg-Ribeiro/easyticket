@@ -86,8 +86,8 @@ serve(async (req) => {
       );
     }
 
-    // Only admins, validators and the master account may validate (producers are read-only)
-    const isSuperAdmin = user.email === "lribeiro@easyticket.com";
+    // Só admin e validador (por cargo) validam; produtor é só leitura. Antes a conta master também
+    // passava pelo e-mail do token — o cargo admin dela já cobre.
     const { data: staffRoles } = await supabaseAdmin
       .from("user_roles")
       .select("role")
@@ -107,7 +107,7 @@ serve(async (req) => {
       );
     }
 
-    if (!isSuperAdmin && !isStaff) {
+    if (!isStaff) {
       console.error("❌ [VALIDATE] Not authorized. User:", user.id, "Organizer:", ticket.events?.organizer_id);
       return new Response(JSON.stringify({ error: "Not authorized for this event" }), {
         status: 403,

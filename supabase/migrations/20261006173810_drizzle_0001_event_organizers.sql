@@ -30,19 +30,37 @@ DROP POLICY IF EXISTS "Users view own event links" ON public.event_organizers;
 CREATE POLICY "Users view own event links" ON public.event_organizers FOR SELECT TO authenticated
   USING (user_id = auth.uid() OR public.has_role(auth.uid(), 'admin'));
 
-CREATE OR REPLACE FUNCTION public.is_event_organizer(_event_id uuid)
- RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
-AS $$
-  SELECT EXISTS (SELECT 1 FROM public.events WHERE id = _event_id AND organizer_id = auth.uid())
-      OR EXISTS (SELECT 1 FROM public.event_organizers WHERE event_id = _event_id AND user_id = auth.uid())
-      OR public.has_role(auth.uid(), 'admin')
-$$;
+-- Só (re)cria se ainda não foi endurecida: rodar este espelho de novo não pode desfazer a
+-- 20261230190000_security_roles_hardening (que marca a função com o comentário security:roles-v1).
+-- Em banco novo o efeito é o mesmo de antes.
+DO $guard$
+BEGIN
+  IF coalesce(obj_description('public.is_event_organizer(uuid)'::regprocedure, 'pg_proc'), '') NOT LIKE 'security:roles-v1%' THEN
+    EXECUTE $fn$
+      CREATE OR REPLACE FUNCTION public.is_event_organizer(_event_id uuid)
+       RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public'
+      AS $body$
+        SELECT EXISTS (SELECT 1 FROM public.events WHERE id = _event_id AND organizer_id = auth.uid())
+            OR EXISTS (SELECT 1 FROM public.event_organizers WHERE event_id = _event_id AND user_id = auth.uid())
+            OR public.has_role(auth.uid(), 'admin')
+      $body$
+    $fn$;
+  END IF;
+END $guard$;
 
 -- events
 DROP POLICY IF EXISTS "Organizers can view all events" ON public.events;
-DROP POLICY IF EXISTS "Organizers view own or linked events" ON public.events;
-CREATE POLICY "Organizers view own or linked events" ON public.events FOR SELECT TO authenticated
-  USING (organizer_id = auth.uid() OR public.is_event_organizer(id));
+-- Só cria se ainda não existir (mesma razão do bloco acima; a 20261230190000 troca o USING).
+DO $guard$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'events' AND policyname = 'Organizers view own or linked events'
+  ) THEN
+    CREATE POLICY "Organizers view own or linked events" ON public.events FOR SELECT TO authenticated
+      USING (organizer_id = auth.uid() OR public.is_event_organizer(id));
+  END IF;
+END $guard$;
 DROP POLICY IF EXISTS "Admins full access to events" ON public.events;
 CREATE POLICY "Admins full access to events" ON public.events FOR ALL TO authenticated
   USING (public.has_role(auth.uid(), 'admin')) WITH CHECK (public.has_role(auth.uid(), 'admin'));

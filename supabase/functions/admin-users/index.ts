@@ -1,6 +1,9 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+// Contas de equipe (produtor/validador/admin) dão acesso ao painel e à portaria: senha longa.
+const MIN_STAFF_PASSWORD = 10;
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -24,7 +27,8 @@ serve(async (req) => {
     if (!user) return json({ error: "Sessão inválida" }, 401);
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: isAdm } = await admin.from("user_roles").select("id").eq("user_id", user.id).eq("role", "admin").maybeSingle();
-    if (user.email !== "lribeiro@easyticket.com" && !isAdm) return json({ error: "Não autorizado" }, 403);
+    // Só por cargo admin (o e-mail do token não prova posse do e-mail)
+    if (!isAdm) return json({ error: "Não autorizado" }, 403);
 
     const body = await req.json().catch(() => ({}));
     const action = body.action;
@@ -62,14 +66,14 @@ serve(async (req) => {
       if (!ASSIGNABLE.includes(role)) return json({ error: "Cargo inválido" }, 400);
       let userId = body.user_id as string | undefined;
       if (action === "create") {
-        if (!email || !password || password.length < 6) return json({ error: "E-mail e senha (mín. 6) obrigatórios" }, 400);
+        if (!email || !password || password.length < MIN_STAFF_PASSWORD) return json({ error: `E-mail e senha (mín. ${MIN_STAFF_PASSWORD}) obrigatórios` }, 400);
         const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
         if (error || !data.user) return json({ error: error?.message || "Falha ao criar" }, 400);
         userId = data.user.id;
       } else {
         if (!userId) return json({ error: "user_id obrigatório" }, 400);
         if (password) {
-          if (password.length < 6) return json({ error: "Senha mín. 6" }, 400);
+          if (password.length < MIN_STAFF_PASSWORD) return json({ error: `Senha mín. ${MIN_STAFF_PASSWORD}` }, 400);
           const { error } = await admin.auth.admin.updateUserById(userId, { password });
           if (error) return json({ error: error.message }, 400);
         }

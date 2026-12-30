@@ -198,10 +198,16 @@ serve(async (req) => {
       );
     }
 
-    const { data: fullOrder } = await supabaseAdmin.from("orders").select("*").eq("id", order.id).single();
+    // Resposta só com o que a tela usa: nada de user_id, CPF, IP ou dados de rastreio (antes ia o
+    // pedido e os ingressos inteiros, inclusive o id interno da conta do e-mail informado).
+    const { data: fullOrder } = await supabaseAdmin
+      .from("orders")
+      .select("id, event_id, quantity, subtotal, service_fee, platform_fee, total_amount, payment_method, payment_status, created_at")
+      .eq("id", order.id)
+      .single();
     const { data: createdTickets } = await supabaseAdmin
       .from("tickets")
-      .select("*")
+      .select("id, qr_code, sector_name, combo_title, batch_id")
       .eq("order_id", order.id)
       .order("created_at", { ascending: true });
 

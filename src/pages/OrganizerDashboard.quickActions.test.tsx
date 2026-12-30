@@ -65,7 +65,7 @@ beforeEach(() => {
 });
 
 describe("Painel do organizador — Ações Rápidas (celular)", () => {
-  it("admin vê as 4 ações em grade de 2 colunas, só no celular, com alvo de toque ≥ 44px", async () => {
+  it("admin vê as 3 ações em grade de 2 colunas (Criar Evento na linha inteira), só no celular, com alvo de toque ≥ 44px", async () => {
     auth.value = { ...auth.value, canManageEvents: true };
     render(<OrganizerDashboard />);
 
@@ -75,10 +75,13 @@ describe("Painel do organizador — Ações Rápidas (celular)", () => {
     const buttons = within(group).getAllByRole("button");
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
       "Gestão de Acessos",
-      "Gerar Validadores",
       "Scanner",
       "Criar Evento",
     ]);
+    // "Gerar Validadores" saiu: criava 10 contas com senha padrão. Validador agora é criado em
+    // Gestão de Acessos, com senha forte.
+    expect(within(group).queryByRole("button", { name: /gerar validadores/i })).toBeNull();
+    expect(within(group).getByRole("button", { name: /criar evento/i })).toHaveClass("col-span-2");
     for (const button of buttons) {
       expect(button).toHaveClass("min-h-[44px]");
       expect(button.querySelector("svg")).not.toBeNull(); // ícone

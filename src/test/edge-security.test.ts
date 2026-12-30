@@ -5,7 +5,9 @@ import {
   allowByRateLimit,
   buyerMatchesOrder,
   escapeHtml,
+  isAsaasPaymentId,
   isPaidAsaasStatus,
+  isUuid,
   maskEmail,
   paymentBelongsToOrder,
   randomHex,
@@ -88,7 +90,7 @@ describe("Edge Functions: travas de segurança no código", () => {
 
   it("check-payment-status: exige order_id, confere a cobrança e só confirma pedido pendente", () => {
     const src = read("check-payment-status");
-    expect(src).toMatch(/if \(!payment_id \|\| !order_id\)/);
+    expect(src).toMatch(/if \(!payment_id \|\| !order_id \|\| !isAsaasPaymentId\(payment_id\) \|\| !isUuid\(order_id\)\)/);
     expect(src).toContain("paymentBelongsToOrder(paymentData, order_id)");
     expect(src).toMatch(/\.eq\("payment_status", "pending"\)/);
     expect(src).not.toContain("details: errText");
@@ -156,5 +158,61 @@ describe("Edge Functions: travas de segurança no código", () => {
       expect(line).not.toMatch(/\$\{(email|buyer_email|customer_email|order\.buyer_email|orderBuyerEmail|normalizedEmail)\}/);
       expect(line).not.toMatch(/,\s*(customer_email|buyer_email|user\.email|order\.buyer_email)\s*[,)]/);
     }
+  });
+});
+
+// Patch C de segurança
+describe("_shared/security — formatos de id", () => {
+  it("isAsaasPaymentId aceita ids do Asaas (e os de teste) e recusa o resto", () => {
+    for (const id of ["pay_0_nmeolo2uu3ksvx", "pay_mock_m5abc12", "pay_card_mock_m5abc12", "pay_abcd"]) expect(isAsaasPaymentId(id)).toBe(true);
+    for (const id of ["", "pay_", "pay_x", "../customers", "pay_1/../../customers", "pay_1?limit=100", "cus_123", 42, null]) {
+      expect(isAsaasPaymentId(id)).toBe(false);
+    }
+  });
+
+  it("isUuid só aceita UUID", () => {
+    expect(isUuid("beed54ea-2afb-4526-a001-cc6bc7c661c1")).toBe(true);
+    for (const id of ["", "beed54ea", "beed54ea-2afb-4526-a001-cc6bc7c661c1x", "' or 1=1 --", undefined]) expect(isUuid(id)).toBe(false);
+  });
+});
+
+describe("Edge Functions — patch C", () => {
+  const read = (name: string) => fs.readFileSync(path.resolve(process.cwd(), "supabase/functions", name, "index.ts"), "utf8");
+
+  it("seed-validators está desativada (410) e não cria conta nem senha", () => {
+    const src = read("seed-validators");
+    expect(src).toContain("status: 410");
+    expect(src).not.toMatch(/createUser|password|validador\$\{/);
+  });
+
+  it.each(["validate-ticket", "admin-users", "get-dashboard-metrics", "seed-validators"])(
+    "%s: acesso por cargo, sem o e-mail fixo da conta master",
+    (name) => {
+      expect(read(name)).not.toContain("lribeiro@easyticket.com");
+    },
+  );
+
+  it("admin-users: senha de equipe com no mínimo 10 caracteres", () => {
+    const src = read("admin-users");
+    expect(src).toContain("const MIN_STAFF_PASSWORD = 10;");
+    expect(src).not.toMatch(/length < 6/);
+  });
+
+  it("check-payment-status: payment_id e order_id com formato fechado antes de ir ao Asaas", () => {
+    const src = read("check-payment-status");
+    expect(src).toContain("isAsaasPaymentId(payment_id)");
+    expect(src).toContain("isUuid(order_id)");
+    expect(src).toContain("encodeURIComponent(payment_id)");
+  });
+
+  it("create-checkout: resposta sem id interno da conta, CPF ou dados de rastreio", () => {
+    const src = read("create-checkout");
+    expect(src).not.toMatch(/from\("orders"\)\.select\("\*"\)/);
+    const ticketSelect = src.match(/from\("tickets"\)\s*\.select\("([^"]+)"\)/)?.[1] ?? "";
+    expect(ticketSelect).toBe("id, qr_code, sector_name, combo_title, batch_id");
+    expect(ticketSelect).not.toMatch(/user_id|holder_cpf|holder_email/);
+    const orderSelect = src.match(/from\("orders"\)\s*\.select\("([^"]+)"\)\s*\.eq\("id", order\.id\)/)?.[1] ?? "";
+    expect(orderSelect).toContain("total_amount");
+    expect(orderSelect).not.toMatch(/buyer_cpf|client_ip|user_agent|meta_/);
   });
 });

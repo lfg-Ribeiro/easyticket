@@ -40,7 +40,8 @@ Deno.serve(async (req) => {
       const { data: roleRows } = await supabaseAdmin
         .from("user_roles").select("role").eq("user_id", user.id);
       const roles = (roleRows || []).map((r: any) => r.role);
-      const isAdmin = user.email === "lribeiro@easyticket.com" || roles.includes("admin");
+      // Por cargo (o e-mail do token não prova nada com a confirmação de e-mail desligada)
+      const isAdmin = roles.includes("admin");
       const roleData = roles.includes("organizer");
       if (!isAdmin) {
         const { data: own } = await supabaseAdmin.from("events").select("id").eq("organizer_id", user.id);

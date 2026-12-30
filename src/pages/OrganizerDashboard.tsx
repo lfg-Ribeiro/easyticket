@@ -11,7 +11,6 @@ import {
   Percent,
   Wallet,
   ShieldCheck,
-  UserPlus,
 } from "lucide-react";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
@@ -25,7 +24,6 @@ import { EventListItem } from "@/components/organizer/EventListItem";
 import { EditEventForm } from "@/components/organizer/EditEventForm";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { toast } from "@/hooks/use-toast";
 import {
   EventListSkeleton,
   MetricCardsSkeleton,
@@ -175,27 +173,6 @@ export default function OrganizerDashboard() {
 
   const navigate = useNavigate();
   const { user, session, canManageEvents } = useAuth();
-  const [seeding, setSeeding] = useState(false);
-  const seedValidators = async () => {
-    setSeeding(true);
-    const { data, error } = await supabase.functions.invoke("seed-validators");
-    setSeeding(false);
-    if (error || data?.error) {
-      toast({
-        title: "Erro ao gerar validadores",
-        description: data?.error || error?.message,
-        variant: "destructive",
-      });
-      return;
-    }
-    const created = (data.results as { status: string }[]).filter(
-      (r) => r.status === "criado",
-    ).length;
-    toast({
-      title: "Validadores prontos",
-      description: `${created} novas contas criadas (10 no total com acesso a /validador).`,
-    });
-  };
   const [createOpen, setCreateOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<string>(ALL_EVENTS);
@@ -322,13 +299,6 @@ export default function OrganizerDashboard() {
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={seeding}
-                  onClick={seedValidators}
-                >
-                  {seeding ? "Criando..." : "Gerar Validadores"}
-                </Button>
-                <Button
-                  variant="outline"
                   onClick={() => navigate("/organizer/scan")}
                 >
                   <QrCode className="h-5 w-5 mr-2" />
@@ -363,15 +333,6 @@ export default function OrganizerDashboard() {
             <Button
               variant="outline"
               className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
-              disabled={seeding}
-              onClick={seedValidators}
-            >
-              <UserPlus className="h-5 w-5 shrink-0" aria-hidden="true" />
-              {seeding ? "Criando..." : "Gerar Validadores"}
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
               onClick={() => navigate("/organizer/scan")}
             >
               <QrCode className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -379,7 +340,7 @@ export default function OrganizerDashboard() {
             </Button>
             <Button
               variant="gradient"
-              className="min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
+              className="col-span-2 min-h-[44px] h-auto justify-start gap-2 whitespace-normal py-2.5 text-left"
               onClick={() => setCreateOpen(true)}
             >
               <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />

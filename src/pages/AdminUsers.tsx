@@ -16,6 +16,9 @@ import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
 import { AdminUsersListSkeleton } from "@/components/organizer/OrganizerSkeletons";
 
+// Contas de equipe (produtor/validador/admin): mesma regra do servidor (admin-users).
+const MIN_STAFF_PASSWORD = 10;
+
 type Role = "admin" | "organizer" | "validator" | "user";
 interface AdminUser { id: string; email: string; roles: string[]; event_ids: string[] }
 interface Ev { id: string; title: string; event_date: string }
@@ -134,6 +137,7 @@ export default function AdminUsers() {
             <div className="space-y-2">
               <Label>{editing ? "Nova senha (opcional)" : "Senha inicial"}</Label>
               <Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <p className="text-xs text-muted-foreground">Mínimo de {MIN_STAFF_PASSWORD} caracteres. Evite senhas óbvias (nome da conta, "validador1").</p>
             </div>
             <div className="space-y-2">
               <Label>Cargo</Label>
@@ -168,7 +172,7 @@ export default function AdminUsers() {
             )}
           </div>
           <DialogFooter className="pb-safe">
-            <Button variant="gradient" disabled={saving || (!editing && (!email || password.length < 6))} onClick={save}>
+            <Button variant="gradient" disabled={saving || (!editing && (!email || password.length < MIN_STAFF_PASSWORD)) || (!!editing && password.length > 0 && password.length < MIN_STAFF_PASSWORD)} onClick={save}>
               {saving ? "Salvando..." : "Salvar"}
             </Button>
           </DialogFooter>
