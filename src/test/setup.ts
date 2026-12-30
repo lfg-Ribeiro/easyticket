@@ -17,6 +17,13 @@ if (jsdomWindow) {
   }
 }
 
+// Nenhum teste de tela consulta a API de senhas vazadas (internet): por padrão, "não vazada".
+// O teste do próprio módulo (src/lib/passwordBreach.test.ts) desfaz este mock.
+vi.mock("@/lib/passwordBreach", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/passwordBreach")>()),
+  isPasswordBreached: vi.fn().mockResolvedValue(false),
+}));
+
 Object.defineProperty(window, "matchMedia", {
   writable: true,
   value: (query: string) => ({

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Auth from "./Auth";
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/passwordBreach";
 
 const signIn = vi.fn();
 const signUp = vi.fn();
@@ -139,5 +140,53 @@ describe("Auth – validação inline", () => {
     fireEvent.click(screen.getByRole("button", { name: /enviar link/i }));
     expect(screen.getByText("Informe seu e-mail")).toBeInTheDocument();
     expect(screen.getByLabelText("E-mail")).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("Auth – senha vazada", () => {
+  const breached = vi.mocked(isPasswordBreached);
+  const fillSignup = () => {
+    openSignup();
+    type("Nome completo", "Ana Souza");
+    type("CPF", "52998224725");
+    type("Telefone", "11999998888");
+    type("E-mail", "ana@email.com");
+    type("Senha", "123456");
+  };
+
+  beforeEach(() => {
+    signIn.mockReset().mockResolvedValue({ error: null });
+    signUp.mockReset().mockResolvedValue({ error: null });
+    breached.mockReset().mockResolvedValue(false);
+  });
+
+  it("cadastro com senha que aparece em vazamentos: não cria a conta e explica no campo", async () => {
+    breached.mockResolvedValue(true);
+    renderAuth();
+    fillSignup();
+    submit(/criar conta/i);
+
+    expect(await screen.findByText(BREACHED_PASSWORD_MESSAGE)).toBeInTheDocument();
+    expect(screen.getByLabelText("Senha")).toHaveAttribute("aria-invalid", "true");
+    expect(breached).toHaveBeenCalledWith("123456");
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it("se a checagem não responder (null), o cadastro segue normalmente", async () => {
+    breached.mockResolvedValue(null);
+    renderAuth();
+    fillSignup();
+    submit(/criar conta/i);
+    await waitFor(() => expect(signUp).toHaveBeenCalled());
+    expect(screen.queryByText(BREACHED_PASSWORD_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("login não consulta vazamentos (senhas antigas continuam entrando)", async () => {
+    renderAuth();
+    type("E-mail", "ana@email.com");
+    type("Senha", "123456");
+    submit(/entrar/i);
+    await waitFor(() => expect(signIn).toHaveBeenCalled());
+    expect(breached).not.toHaveBeenCalled();
   });
 });

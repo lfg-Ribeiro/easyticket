@@ -21,6 +21,7 @@ import {
   validateNewPassword,
   validatePasswordConfirmation,
 } from "@/lib/validation";
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/passwordBreach";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
 
@@ -79,6 +80,12 @@ export default function Profile() {
       return;
     }
     setChangingPassword(true);
+    if (await isPasswordBreached(newPassword)) {
+      setChangingPassword(false);
+      setErrors({ newPassword: BREACHED_PASSWORD_MESSAGE });
+      focusFirstInvalid(passwordSectionRef.current);
+      return;
+    }
     const { error } = await supabase.auth.updateUser({ password: newPassword });
     setChangingPassword(false);
     if (error) {

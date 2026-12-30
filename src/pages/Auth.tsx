@@ -18,6 +18,7 @@ import {
   validatePassword,
   validatePhone,
 } from "@/lib/validation";
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/passwordBreach";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
@@ -153,6 +154,11 @@ export default function Auth() {
         }
         toast({ title: "Login realizado com sucesso!" });
       } else {
+        if (await isPasswordBreached(password)) {
+          setErrors({ password: BREACHED_PASSWORD_MESSAGE });
+          focusFirstInvalid(formRef.current);
+          return;
+        }
         const cpfDigits = cpf.replace(/\D/g, "");
         const phoneDigits = phone.replace(/\D/g, "");
         const { error } = await signUp(email.trim(), password, fullName.trim(), cpfDigits, phoneDigits);

@@ -8,6 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "@/hooks/use-toast";
 import { usePageMeta } from "@/hooks/usePageMeta";
 import { pageTitle } from "@/lib/seo";
+import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/passwordBreach";
 
 export default function UpdatePassword() {
   usePageMeta({
@@ -36,6 +37,10 @@ export default function UpdatePassword() {
 
     setSubmitting(true);
     try {
+      if (await isPasswordBreached(password)) {
+        toast({ title: BREACHED_PASSWORD_MESSAGE, variant: "destructive" });
+        return;
+      }
       const { error } = await supabase.auth.updateUser({ password });
       if (error) {
         toast({ title: error.message, variant: "destructive" });
