@@ -16,16 +16,26 @@ DROP POLICY IF EXISTS "Organizers can delete own events" ON public.events;
 
 DROP POLICY IF EXISTS "Organizers can manage batches" ON public.ticket_batches;
 DROP POLICY IF EXISTS "Organizers can view own event batches" ON public.ticket_batches;
-DROP POLICY IF EXISTS "Admins manage batches" ON public.ticket_batches;
 
 CREATE POLICY "Organizers can view own event batches"
 ON public.ticket_batches FOR SELECT TO authenticated
 USING (public.is_event_organizer(event_id));
 
-CREATE POLICY "Admins manage batches"
-ON public.ticket_batches FOR ALL TO authenticated
-USING (public.has_role(auth.uid(), 'admin') OR (auth.jwt() ->> 'email') = 'lribeiro@easyticket.com')
-WITH CHECK (public.has_role(auth.uid(), 'admin') OR (auth.jwt() ->> 'email') = 'lribeiro@easyticket.com');
+-- Só cria se ainda não existir: rodar este espelho de novo não pode desfazer migrations posteriores
+-- (20261230170000_security_db_hardening troca o e-mail fixo pelo cargo admin). Em banco novo o efeito
+-- é o mesmo de antes: nesta altura da história a regra ainda não existe.
+DO $guard$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'ticket_batches' AND policyname = 'Admins manage batches'
+  ) THEN
+    CREATE POLICY "Admins manage batches"
+    ON public.ticket_batches FOR ALL TO authenticated
+    USING (public.has_role(auth.uid(), 'admin') OR (auth.jwt() ->> 'email') = 'lribeiro@easyticket.com')
+    WITH CHECK (public.has_role(auth.uid(), 'admin') OR (auth.jwt() ->> 'email') = 'lribeiro@easyticket.com');
+  END IF;
+END $guard$;
 
 DO $outer$
 BEGIN

@@ -231,8 +231,13 @@ const actEv = await mkEvent("Virada");
 const aP1 = await mkBatch(actEv, "Lote 1", 10, 5, { sector: "Pista", active: true });
 const aP2 = await mkBatch(actEv, "Lote 2", 20, 5, { sector: "Pista", sort: 1, status: "inactive" });
 const aV1 = await mkBatch(actEv, "Lote 1", 50, 5, { sector: "VIP", sort: 2, active: true });
+// Virar lote é do admin (produtor é só leitura — 20261230170000_security_db_hardening)
 const C = { sub: creator, email: "creator@x.com", role: "authenticated" };
-const act = (b) => as(db, C, async () => (await q("select public.activate_batch($1) r", [b])).rows[0].r);
+const actAs = (claims, b) => as(db, claims, async () => (await q("select public.activate_batch($1) r", [b])).rows[0].r);
+ok("produtor dono do evento não vira lote (só leitura)", (await actAs(C, aP2)).error === "Não autorizado");
+const lotAdmin = await user("lot-admin@x.com");
+await q("insert into public.user_roles (user_id, role) values ($1,'admin')", [lotAdmin]);
+const act = (b) => actAs({ sub: lotAdmin, email: "lot-admin@x.com", role: "authenticated" }, b);
 const ra = await act(aP2);
 ok("ativar Pista Lote 2 funciona e informa o setor", ra.success === true && ra.sector_name === "Pista");
 const flags = async () => Object.fromEntries((await q("select id, is_active, status from public.ticket_batches where event_id=$1", [actEv])).rows.map((r) => [r.id, `${r.is_active}/${r.status}`]));

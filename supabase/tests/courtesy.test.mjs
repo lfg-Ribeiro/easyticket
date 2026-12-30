@@ -278,9 +278,11 @@ const paidTicket = (await q("select id from public.tickets where order_id=$1 lim
 const upd = (c, id, set) => as(db, c, () => q(`update public.tickets set ${set} where id=$1 returning id`, [id]));
 const C = claims(creator, "creator@x.com");
 ok("criador NÃO altera cortesia 'admin' (0 linhas)", (await upd(C, adminTicket, "holder_name='hack'")).rows.length === 0);
-ok("criador altera cortesia 'organizer' do evento", (await upd(C, orgTicket, "holder_name='Editado'")).rows.length === 1);
-ok("criador não consegue promover ingresso a 'admin'", (await err(() => upd(C, orgTicket, "courtesy_type='admin'"))) !== null);
-ok("criador não consegue disfarçar ingresso pago de cortesia (constraint)", (await err(() => upd(C, paidTicket, "is_complimentary=true, courtesy_type='organizer'")))?.code === "23514");
+// Produtor é só leitura (20261230170000_security_db_hardening): não altera ingresso nenhum.
+ok("criador NÃO altera cortesia 'organizer' do evento (só leitura, 0 linhas)", (await upd(C, orgTicket, "holder_name='Editado'")).rows.length === 0);
+ok("criador não consegue promover ingresso a 'admin' (0 linhas)", (await upd(C, orgTicket, "courtesy_type='admin'")).rows.length === 0);
+ok("criador não consegue disfarçar ingresso pago de cortesia (0 linhas)", (await upd(C, paidTicket, "is_complimentary=true, courtesy_type='organizer'")).rows.length === 0);
+ok("e o banco também barra ingresso pago disfarçado de cortesia (constraint)", (await err(() => q("update public.tickets set is_complimentary=true, courtesy_type='organizer' where id=$1", [paidTicket])))?.code === "23514");
 
 const del = (c, id) => as(db, c, () => q("delete from public.tickets where id=$1 returning id", [id]));
 const PA = claims(prodA, "prodA@x.com");
@@ -289,7 +291,7 @@ ok("produtor NÃO revoga ingresso pago", (await del(PA, paidTicket)).rows.length
 const orgB = (await q("select id from public.tickets where event_id=$1 and courtesy_type='organizer' limit 1", [evB])).rows[0].id;
 ok("produtor NÃO revoga cortesia de outro evento", (await del(PA, orgB)).rows.length === 0);
 ok("estranho NÃO revoga cortesia", (await del(claims(stranger, "stranger@x.com"), orgTicket)).rows.length === 0);
-const toRevoke = (await q("select id from public.tickets where event_id=$1 and courtesy_type='organizer' and holder_name<>'Editado' limit 1", [evA])).rows[0].id;
+const toRevoke = (await q("select id from public.tickets where event_id=$1 and courtesy_type='organizer' and id<>$2 limit 1", [evA, orgTicket])).rows[0].id;
 await q("update public.tickets set check_in_status='used' where id=$1", [orgTicket]);
 ok("produtor NÃO revoga cortesia já utilizada", (await del(PA, orgTicket)).rows.length === 0);
 ok("produtor revoga cortesia 'organizer' não utilizada do próprio evento", (await del(PA, toRevoke)).rows.length === 1);
