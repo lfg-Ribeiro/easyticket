@@ -48,11 +48,21 @@ export interface GuestAccountResult {
   tempPassword: string | null;
 }
 
-/** Senha legível de primeiro acesso: Easy + exatamente quatro dígitos. */
+/**
+ * Alfabeto da senha provisória: 32 símbolos sem os que se confundem ao ler (0/O, 1/I). 32 cabe
+ * exatamente em 5 bits, então cada byte aleatório vira um símbolo sem viés.
+ */
+export const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/**
+ * Senha de primeiro acesso: "Easy-" + 3 blocos de 4 símbolos (ex.: Easy-K7QM-4XTP-9HCV), ~60 bits.
+ * Antes era "Easy" + 4 dígitos (10 mil combinações), que dava para adivinhar por tentativa.
+ */
 export function generateTemporaryPassword(): string {
-  const random = new Uint32Array(1);
+  const random = new Uint8Array(12);
   crypto.getRandomValues(random);
-  return `Easy${String(random[0] % 10000).padStart(4, "0")}`;
+  const symbols = Array.from(random, (byte) => TEMP_PASSWORD_ALPHABET[byte & 31]);
+  return `Easy-${symbols.slice(0, 4).join("")}-${symbols.slice(4, 8).join("")}-${symbols.slice(8, 12).join("")}`;
 }
 
 /** Busca paginada para não perder usuários recorrentes depois dos primeiros mil registros. */

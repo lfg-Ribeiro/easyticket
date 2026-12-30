@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
+import { maskEmail } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -97,7 +98,7 @@ serve(async (req) => {
     }
 
     const resendData = await resendRes.json();
-    console.log(`✅ Welcome email sent to ${email}, Resend ID: ${resendData.id}`);
+    console.log(`✅ Welcome email sent to ${maskEmail(email)}, Resend ID: ${resendData.id}`);
     return new Response(JSON.stringify({ success: true, email_sent: true, resend_id: resendData.id }), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },

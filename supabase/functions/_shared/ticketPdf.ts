@@ -172,15 +172,26 @@ export async function generateOrderTicketsPdf(supabaseAdmin: any, orderId: strin
 }
 
 // PDF de cortesias (1 página por ingresso, selo "INGRESSO CORTESIA").
-// deno-lint-ignore no-explicit-any
-export async function generateCourtesyTicketsPdf(supabaseAdmin: any, ticketIds: string[], eventId: string, phone: string | null): Promise<OrderPdfResult | null> {
-  const { data: tickets } = await supabaseAdmin
+// `filter` (opcional) restringe ao tipo de cortesia e ao convidado para quem ela foi emitida: o PDF
+// nunca sai para um e-mail diferente do da emissão, nem leva cortesia de outro tipo (ex.: produtor
+// enviando cortesia 'admin' dos donos).
+export async function generateCourtesyTicketsPdf(
+  // deno-lint-ignore no-explicit-any
+  supabaseAdmin: any,
+  ticketIds: string[],
+  eventId: string,
+  phone: string | null,
+  filter: { courtesyType?: "admin" | "organizer"; guestEmail?: string } = {},
+): Promise<OrderPdfResult | null> {
+  let query = supabaseAdmin
     .from("tickets")
     .select("id, qr_code, holder_name, holder_cpf, sector_name, combo_title, event_id, created_at, events(title, event_date, event_time, venue, location)")
     .in("id", ticketIds)
     .eq("event_id", eventId)
-    .eq("is_complimentary", true)
-    .order("created_at", { ascending: true });
+    .eq("is_complimentary", true);
+  if (filter.courtesyType) query = query.eq("courtesy_type", filter.courtesyType);
+  if (filter.guestEmail) query = query.eq("guest_email", filter.guestEmail.trim().toLowerCase());
+  const { data: tickets } = await query.order("created_at", { ascending: true });
   if (!tickets || tickets.length === 0) return null;
   const pdfBase64 = await renderTicketsPdf(tickets, {
     badge: "INGRESSO CORTESIA",

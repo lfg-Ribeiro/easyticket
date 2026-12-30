@@ -12,10 +12,18 @@ import * as sharedUrls from "../../supabase/functions/_shared/siteUrls";
 type CreateUserInput = Parameters<GuestAccountAdmin["auth"]["admin"]["createUser"]>[0];
 
 describe("Primeiro acesso com senha provisória", () => {
-  it("gera Easy seguido de exatamente quatro dígitos", () => {
-    for (let index = 0; index < 100; index++) {
-      expect(generateTemporaryPassword()).toMatch(/^Easy\d{4}$/);
+  // Antes: "Easy" + 4 dígitos (10 mil combinações, dava para adivinhar). Agora ~60 bits.
+  const TEMP_PASSWORD = /^Easy-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/;
+
+  it("gera Easy- seguido de 3 blocos de 4 símbolos legíveis (sem 0/O/1/I)", () => {
+    for (let index = 0; index < 200; index++) {
+      expect(generateTemporaryPassword()).toMatch(TEMP_PASSWORD);
     }
+  });
+
+  it("não repete senha (aleatória de verdade)", () => {
+    const generated = new Set(Array.from({ length: 2000 }, () => generateTemporaryPassword()));
+    expect(generated.size).toBe(2000);
   });
 
   it("conta existente: reutiliza o usuário, não cria conta e não devolve senha", async () => {
@@ -58,7 +66,7 @@ describe("Primeiro acesso com senha provisória", () => {
 
     expect(result.userId).toBe("new-user");
     expect(result.isNewUser).toBe(true);
-    expect(result.tempPassword).toMatch(/^Easy\d{4}$/);
+    expect(result.tempPassword).toMatch(TEMP_PASSWORD);
     expect(createdInput).toEqual({
       email: "novo@email.com",
       password: result.tempPassword,

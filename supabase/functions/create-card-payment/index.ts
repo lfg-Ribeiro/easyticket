@@ -6,6 +6,7 @@ import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { generateOrderTicketsPdf, type OrderPdfResult } from "../_shared/ticketPdf.ts";
 import { sendTicketPdfWhatsapp } from "../_shared/whatsapp.ts";
 import { getOrCreateGuestAccount, renderAccountAccessBlock } from "../_shared/firstAccess.ts";
+import { buyerMatchesOrder, escapeHtml, maskEmail } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -43,12 +44,7 @@ serve(async (req) => {
       order_id,
     } = await req.json();
 
-    console.log(
-      "💳 [CARD] Received request. order_id:",
-      order_id,
-      "email:",
-      customer_email,
-    );
+    console.log("💳 [CARD] Received request. order_id:", order_id);
 
     if (
       !order_id ||
@@ -75,11 +71,14 @@ serve(async (req) => {
     // calculados pela RPC reserve_order_items), nunca do front.
     const { data: dbOrder, error: orderErr } = await supabaseAdmin
       .from("orders")
-      .select("id, total_amount, payment_status, buyer_email, buyer_phone")
+      .select("id, total_amount, payment_status, buyer_email, buyer_phone, buyer_cpf")
       .eq("id", order_id)
       .maybeSingle();
 
-    if (orderErr || !dbOrder) {
+    // Só o comprador do pedido paga por aqui: e-mail e CPF do comprador precisam ser os do checkout
+    // (o titular do cartão pode ser outra pessoa — esses dados vão em holder_*). Mesma resposta para
+    // "não existe" e "não é seu".
+    if (orderErr || !dbOrder || !buyerMatchesOrder(dbOrder, { email: customer_email, cpf: customer_cpf })) {
       return new Response(JSON.stringify({ error: "Pedido não encontrado" }), {
         status: 404,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -121,10 +120,12 @@ serve(async (req) => {
     let isNewUser = false;
     let tempPassword: string | null = null;
 
-    if (customer_email) {
+    // Conta e ingressos sempre do e-mail gravado no pedido (nunca de um e-mail vindo do navegador)
+    const orderBuyerEmail = String(dbOrder.buyer_email || "").trim();
+    if (orderBuyerEmail) {
       try {
         const account = await getOrCreateGuestAccount(supabaseAdmin, {
-          email: customer_email,
+          email: orderBuyerEmail,
           fullName: customer_name,
           cpf: customer_cpf,
           phone: customer_phone,
@@ -132,7 +133,7 @@ serve(async (req) => {
         guestUserId = account.userId;
         isNewUser = account.isNewUser;
         tempPassword = account.tempPassword;
-        console.log(isNewUser ? `🔑 [CARD GUEST] Created user ${customer_email}` : `👤 [CARD GUEST] Reusing account ${customer_email}`);
+        console.log(isNewUser ? `🔑 [CARD GUEST] Created user ${maskEmail(orderBuyerEmail)}` : `👤 [CARD GUEST] Reusing account ${maskEmail(orderBuyerEmail)}`);
 
         // Cobre pedidos antigos que chegaram ao cartão sem o vínculo criado pelo checkout.
         await supabaseAdmin
@@ -201,7 +202,7 @@ serve(async (req) => {
     //    o e-mail reais do comprador (do formulário ou, se faltar, do pedido no banco). Assim o
     //    creditCardHolderInfo abaixo usa exatamente o mesmo contato já silenciado.
     const buyerPhone = normalizeBrPhone(customer_phone) || normalizeBrPhone(dbOrder.buyer_phone);
-    const buyerEmail = (customer_email || dbOrder.buyer_email || "").trim() || null;
+    const buyerEmail = orderBuyerEmail || null;
     const customerResult = await getOrCreateSilentCustomer({
       baseUrl,
       apiKey: asaasApiKey,
@@ -371,7 +372,7 @@ async function sendConfirmationEmail(
     if (!resendApiKey) {
       console.log(
         "📧 [CARD EMAIL MOCK] Sem RESEND_API_KEY. Would send to:",
-        order.buyer_email,
+        maskEmail(order.buyer_email),
       );
       return { sent: false, error: "RESEND_API_KEY not configured" };
     }
@@ -394,16 +395,16 @@ async function sendConfirmationEmail(
           <p style="color: rgba(255,255,255,0.9); margin: 8px 0 0; font-size: 14px;">Pagamento confirmado!</p>
         </div>
         <div style="padding: 32px 24px;">
-          <h2 style="color: #1e293b; margin: 0 0 8px; font-size: 20px;">Olá, ${order.buyer_name}! 🎉</h2>
+          <h2 style="color: #1e293b; margin: 0 0 8px; font-size: 20px;">Olá, ${escapeHtml(order.buyer_name)}! 🎉</h2>
           <p style="color: #64748b; margin: 0 0 24px; font-size: 15px; line-height: 1.6;">
-            Seu pagamento via cartão para <strong style="color: #1e293b;">${event?.title || "o evento"}</strong> foi confirmado!
+            Seu pagamento via cartão para <strong style="color: #1e293b;">${escapeHtml(event?.title || "o evento")}</strong> foi confirmado!
           </p>
           <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
             <table style="width: 100%; border-collapse: collapse;">
-              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${event?.event_date || ""} às ${event?.event_time || ""}</td></tr>
-              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${event?.venue || ""}</td></tr>
-              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${order.quantity}x</td></tr>
-              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">🆔 Transação</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${order.transaction_id || ""}</td></tr>
+              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${escapeHtml(event?.event_date || "")} às ${escapeHtml(event?.event_time || "")}</td></tr>
+              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${escapeHtml(event?.venue || "")}</td></tr>
+              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${escapeHtml(order.quantity)}x</td></tr>
+              <tr><td style="padding: 8px 0; color: #64748b; font-size: 14px;">🆔 Transação</td><td style="padding: 8px 0; color: #1e293b; font-size: 14px; text-align: right; font-weight: 600;">${escapeHtml(order.transaction_id || "")}</td></tr>
             </table>
           </div>
           <a href="https://www.easyticket.dev.br/tickets" style="display: block; background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%); color: #ffffff; padding: 16px 24px; border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 16px; text-align: center;">

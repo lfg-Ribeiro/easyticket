@@ -1,6 +1,7 @@
 import { ensureCustomerSilenced, getOrCreateSilentCustomer, normalizeBrPhone } from "../_shared/asaasCustomer.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buyerMatchesOrder } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -41,11 +42,13 @@ serve(async (req) => {
     // lotes de cada setor), nunca do front.
     const { data: order, error: orderErr } = await supabaseAdmin
       .from("orders")
-      .select("id, total_amount, payment_status, buyer_email, buyer_phone")
+      .select("id, total_amount, payment_status, buyer_email, buyer_phone, buyer_cpf")
       .eq("id", order_id)
       .maybeSingle();
 
-    if (orderErr || !order) {
+    // Só o comprador do pedido gera a cobrança: e-mail e CPF precisam ser os gravados no checkout.
+    // Mesma resposta para "não existe" e "não é seu", para não revelar pedidos alheios.
+    if (orderErr || !order || !buyerMatchesOrder(order, { email: customer_email, cpf: customer_cpf })) {
       return new Response(
         JSON.stringify({ error: "Pedido não encontrado" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }

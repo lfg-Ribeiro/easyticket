@@ -2,6 +2,7 @@ import { UPDATE_PASSWORD_URL } from "../_shared/siteUrls.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
+import { allowByRateLimit, maskEmail } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -29,6 +30,21 @@ serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
+    // Limite de envios: até 3 por e-mail e 10 por IP a cada hora. Passou do limite, responde igual
+    // (sucesso) e não envia — nem revela se o e-mail existe, nem vira disparador de e-mails.
+    const normalizedEmail = email.trim().toLowerCase();
+    const clientIp = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+    const allowed =
+      (await allowByRateLimit(supabaseAdmin, `reset:email:${normalizedEmail}`, 3, 3600)) &&
+      (await allowByRateLimit(supabaseAdmin, `reset:ip:${clientIp}`, 10, 3600));
+    if (!allowed) {
+      console.warn(`⏳ Password reset rate-limited for ${maskEmail(normalizedEmail)}`);
+      return new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { data: linkData, error: linkError } =
       await supabaseAdmin.auth.admin.generateLink({
         type: "recovery",
@@ -39,7 +55,7 @@ serve(async (req) => {
       });
 
     if (linkError) {
-      console.error("❌ Error generating recovery link:", linkError);
+      console.error("❌ Error generating recovery link:", linkError.message);
       return new Response(JSON.stringify({ success: true }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -48,14 +64,15 @@ serve(async (req) => {
 
     const actionLink = linkData?.properties?.action_link;
     if (!actionLink) {
-      console.error("❌ No action_link in response:", JSON.stringify(linkData));
+      // Nunca logar linkData: ele contém o token de recuperação
+      console.error("❌ No action_link in recovery response");
       return new Response(JSON.stringify({ success: true }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    console.log(`🔗 Password reset link generated for ${email}`);
+    console.log(`🔗 Password reset link generated for ${maskEmail(normalizedEmail)}`);
 
     const emailHtml = `
       <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff;">
@@ -127,7 +144,7 @@ serve(async (req) => {
     } else {
       const resendData = await resendRes.json();
       console.log(
-        `✅ Password reset email sent to ${email}, Resend ID: ${resendData.id}`,
+        `✅ Password reset email sent to ${maskEmail(normalizedEmail)}, Resend ID: ${resendData.id}`,
       );
     }
 

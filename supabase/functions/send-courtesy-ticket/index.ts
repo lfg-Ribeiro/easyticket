@@ -6,6 +6,7 @@ import { z } from "npm:zod@3.25.76";
 import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { generateCourtesyTicketsPdf } from "../_shared/ticketPdf.ts";
 import { sendTicketPdfWhatsapp } from "../_shared/whatsapp.ts";
+import { allowByRateLimit } from "../_shared/security.ts";
 
 const TICKETS_URL = "https://www.easyticket.dev.br/tickets";
 
@@ -48,9 +49,17 @@ Deno.serve(async (req) => {
     const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const phone = body.guest_phone?.replace(/\D/g, "") || null;
 
+    // Limite por quem emite: evita usar a plataforma para disparar e-mails/WhatsApp em massa.
+    if (!(await allowByRateLimit(admin, `courtesy:${claims.claims.sub}`, 60, 3600))) {
+      return json({ success: false, email_sent: false, whatsapp_sent: false, error: "Muitos envios em pouco tempo. Tente de novo em alguns minutos." }, 429);
+    }
+
     let pdf = null;
     try {
-      pdf = await generateCourtesyTicketsPdf(admin, body.ticket_ids, body.event_id, phone);
+      pdf = await generateCourtesyTicketsPdf(admin, body.ticket_ids, body.event_id, phone, {
+        courtesyType: body.courtesy_type,
+        guestEmail: body.guest_email,
+      });
       console.log(`🎁 [COURTESY PDF] ${pdf?.ticketCount ?? 0} page(s)`);
     } catch (e) {
       console.error("🎁 [COURTESY PDF] Error:", e);

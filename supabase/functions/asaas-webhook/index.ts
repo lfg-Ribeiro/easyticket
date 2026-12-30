@@ -5,6 +5,7 @@ import { EMAIL_FOOTER_HTML, SUPPORT_EMAIL } from "../_shared/emailFooter.ts";
 import { renderAccountAccessBlock } from "../_shared/firstAccess.ts";
 import { generateOrderTicketsPdf, type OrderPdfResult } from "../_shared/ticketPdf.ts";
 import { sendTicketPdfWhatsapp } from "../_shared/whatsapp.ts";
+import { escapeHtml, isPaidAsaasStatus, paymentBelongsToOrder, randomHex, timingSafeEqual } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,18 +21,17 @@ serve(async (req) => {
   try {
     console.log("🚀 [WEBHOOK] Asaas webhook invoked");
 
-    // Optional signature verification
-    const expectedSecret = Deno.env.get("ASAAS_WEBHOOK_SECRET");
-    if (expectedSecret) {
-      const receivedToken = req.headers.get("asaas-access-token") || req.headers.get("Asaas-Access-Token");
-      console.log("🔐 [WEBHOOK] Token check. Expected set:", !!expectedSecret, "Received present:", !!receivedToken);
-      if (receivedToken !== expectedSecret) {
-        console.error("❌ [WEBHOOK] Invalid webhook secret token");
-        return new Response(JSON.stringify({ received: true, error: "invalid token" }), {
-          status: 200,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
+    // Token obrigatório (Asaas → Integrações → Webhooks → "Token de autenticação", o mesmo valor do
+    // secret ASAAS_WEBHOOK_SECRET). Sem o secret configurado, nada é aceito: antes, a ausência do
+    // secret fazia o webhook confiar em qualquer chamada. 401 faz o Asaas tentar de novo depois.
+    const expectedSecret = Deno.env.get("ASAAS_WEBHOOK_SECRET") ?? "";
+    const receivedToken = req.headers.get("asaas-access-token") ?? "";
+    if (!expectedSecret || !timingSafeEqual(receivedToken, expectedSecret)) {
+      console.error(`❌ [WEBHOOK] Rejected: ${expectedSecret ? "invalid token" : "ASAAS_WEBHOOK_SECRET not configured"}`);
+      return new Response(JSON.stringify({ received: false, error: "unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const body = await req.json();
@@ -59,6 +59,37 @@ serve(async (req) => {
 
     console.log(`💳 [WEBHOOK] Processing payment: ${paymentId} | externalReference: ${externalReference || "none"}`);
 
+    // Segunda trava: confere a cobrança direto na API do Asaas (status pago + pedido certo) em vez de
+    // confiar no corpo da chamada. Sem ASAAS_API_KEY (modo de teste), segue só com o token.
+    const asaasApiKey = Deno.env.get("ASAAS_API_KEY");
+    let verifiedPayment: { status?: string; externalReference?: string | null } | null = null;
+    if (asaasApiKey) {
+      const asaasBase = Deno.env.get("ASAAS_PRODUCTION") === "true" ? "https://api.asaas.com/v3" : "https://sandbox.asaas.com/api/v3";
+      const verifyRes = await fetch(`${asaasBase}/payments/${encodeURIComponent(paymentId)}`, {
+        headers: { access_token: asaasApiKey },
+      });
+      if (!verifyRes.ok) {
+        console.error(`❌ [WEBHOOK] Could not verify payment ${paymentId} with Asaas [${verifyRes.status}]`);
+        // 503: o Asaas reenvia o evento mais tarde
+        return new Response(JSON.stringify({ received: false, error: "verification unavailable" }), {
+          status: 503,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      verifiedPayment = await verifyRes.json();
+      if (!isPaidAsaasStatus(verifiedPayment?.status)) {
+        console.warn(`⏭️ [WEBHOOK] Payment ${paymentId} is not paid on Asaas (${verifiedPayment?.status}); ignoring`);
+        return new Response(JSON.stringify({ received: true, ignored: "not paid" }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    } else {
+      console.warn("⚠️ [WEBHOOK] ASAAS_API_KEY not configured: payment not verified with Asaas");
+    }
+    // Referência do pedido: a do Asaas (confiável) quando verificada; senão a do corpo (token já conferido)
+    const trustedReference = verifiedPayment ? (verifiedPayment.externalReference ?? null) : externalReference;
+
     // CRITICAL: Use SERVICE_ROLE_KEY to bypass RLS for UPDATE
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -73,12 +104,12 @@ serve(async (req) => {
       .maybeSingle();
 
     // Fallback: find by externalReference (order id) if transaction_id wasn't linked yet
-    if ((!order || findError) && externalReference) {
-      console.log(`🔍 [WEBHOOK] Fallback lookup by externalReference: ${externalReference}`);
+    if ((!order || findError) && trustedReference) {
+      console.log(`🔍 [WEBHOOK] Fallback lookup by externalReference: ${trustedReference}`);
       const fallback = await supabaseAdmin
         .from("orders")
         .select("id, payment_status, quantity, buyer_name, buyer_email, event_id")
-        .eq("id", externalReference)
+        .eq("id", trustedReference)
         .maybeSingle();
       order = fallback.data;
       findError = fallback.error;
@@ -96,6 +127,15 @@ serve(async (req) => {
     if (!order) {
       console.error("❌ [WEBHOOK] Order not found for payment:", paymentId, findError);
       return new Response(JSON.stringify({ received: true, error: "order not found" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // A cobrança verificada no Asaas precisa ser deste pedido
+    if (verifiedPayment && !paymentBelongsToOrder(verifiedPayment, order.id)) {
+      console.error(`❌ [WEBHOOK] Payment ${paymentId} belongs to another order; ignoring`);
+      return new Response(JSON.stringify({ received: true, ignored: "payment/order mismatch" }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -154,7 +194,7 @@ serve(async (req) => {
           order_id: order.id,
           event_id: order.event_id,
           batch_id: batch?.id ?? null,
-          qr_code: `TICKET-${order.id.slice(0, 8)}-${i + 1}-${Date.now().toString(36)}`.toUpperCase(),
+          qr_code: `TICKET-${randomHex(4)}-${i + 1}-${randomHex(4)}`,
           holder_name: order.buyer_name,
           holder_email: order.buyer_email,
           holder_cpf: full?.buyer_cpf ? String(full.buyer_cpf).replace(/\D/g, "") : null,
@@ -197,7 +237,6 @@ serve(async (req) => {
         .from("order_items")
         .select("item_type, sector_name, quantity, combo_title, auto_partner_ticket, partner_instructions")
         .eq("order_id", order.id);
-      const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
       const sectorTotals = new Map<string, number>();
       for (const it of items || []) {
         const title = String(it.combo_title ?? "").trim();
@@ -228,14 +267,14 @@ serve(async (req) => {
             <p style="color: rgba(255,255,255,0.9); margin: 8px 0 0; font-size: 14px;">Pagamento confirmado!</p>
           </div>
           <div style="padding: 32px 24px;">
-            <h2 style="color: #1e293b; margin: 0 0 8px; font-size: 20px;">Olá, ${order.buyer_name}! 🎉</h2>
+            <h2 style="color: #1e293b; margin: 0 0 8px; font-size: 20px;">Olá, ${escapeHtml(order.buyer_name)}! 🎉</h2>
             <p style="color: #64748b; margin: 0 0 24px; font-size: 15px;">
-              Seu pagamento para <strong>${eventData?.title || "o evento"}</strong> foi confirmado!
+              Seu pagamento para <strong>${escapeHtml(eventData?.title || "o evento")}</strong> foi confirmado!
             </p>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
               <table style="width: 100%; border-collapse: collapse;">
-                <tr><td style="padding: 8px 0; color: #64748b;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.event_date || ""} às ${eventData?.event_time || ""}</td></tr>
-                <tr><td style="padding: 8px 0; color: #64748b;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${eventData?.venue || ""}</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">📅 Data</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${escapeHtml(eventData?.event_date || "")} às ${escapeHtml(eventData?.event_time || "")}</td></tr>
+                <tr><td style="padding: 8px 0; color: #64748b;">📍 Local</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${escapeHtml(eventData?.venue || "")}</td></tr>
                 <tr><td style="padding: 8px 0; color: #64748b;">🎫 Ingressos</td><td style="padding: 8px 0; color: #1e293b; text-align: right; font-weight: 600;">${ticketsLabel}</td></tr>
                 ${comboNotesHtml}
               </table>

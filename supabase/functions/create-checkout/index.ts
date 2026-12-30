@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getOrCreateGuestAccount } from "../_shared/firstAccess.ts";
+import { maskEmail, sanitizeDisplayName } from "../_shared/security.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -66,7 +67,9 @@ serve(async (req) => {
 
   try {
     const payload = await req.json();
-    const { event_id, buyer_name, buyer_email, buyer_cpf, buyer_phone, payment_method, meta_fbp, meta_fbc } = payload;
+    const { event_id, buyer_email, buyer_cpf, buyer_phone, payment_method, meta_fbp, meta_fbc } = payload;
+    // Nome vai para e-mails e PDF: sem tags/controle, tamanho limitado
+    const buyer_name = sanitizeDisplayName(payload.buyer_name);
     const clientIp = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || null;
     const clientUa = req.headers.get("user-agent") || null;
 
@@ -85,11 +88,12 @@ serve(async (req) => {
     // Evento (antes de criar conta de convidado: evento inválido não cria nada)
     const { data: event, error: eventError } = await supabaseAdmin
       .from("events")
-      .select("id, deleted_at")
+      .select("id, deleted_at, published")
       .eq("id", event_id)
       .maybeSingle();
 
-    if (eventError || !event || event.deleted_at) {
+    // Só evento publicado e não excluído vende (o banco também recusa: reserve_order_items)
+    if (eventError || !event || event.deleted_at || !event.published) {
       return json({ error: "Event not found" }, 404);
     }
 
@@ -129,7 +133,7 @@ serve(async (req) => {
       guestUserId = account.userId;
       isNewUser = account.isNewUser;
       tempPassword = account.tempPassword;
-      console.log(isNewUser ? `🔑 [GUEST] Created user ${buyer_email}` : `👤 [GUEST] Reusing account ${buyer_email}`);
+      console.log(isNewUser ? `🔑 [GUEST] Created user ${maskEmail(buyer_email)}` : `👤 [GUEST] Reusing account ${maskEmail(buyer_email)}`);
     } catch (userErr) {
       console.error("Guest user flow error:", userErr);
       return json({ error: "Não foi possível preparar seu acesso. Revise os dados e tente novamente." }, 400);
@@ -224,8 +228,7 @@ serve(async (req) => {
       items: reservation.items ?? [],
       tickets: createdTickets ?? [],
       transaction_id: transactionId,
-      guest_user_id: guestUserId,
-      is_new_user: isNewUser,
+      // guest_user_id / is_new_user saíram da resposta: revelavam se o e-mail já tinha conta.
     });
   } catch (err) {
     console.error("Checkout error:", err);

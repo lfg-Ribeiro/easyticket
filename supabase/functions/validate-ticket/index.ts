@@ -33,14 +33,14 @@ serve(async (req) => {
       error: authError,
     } = await supabaseUser.auth.getUser();
     if (authError || !user) {
-      console.error("❌ [VALIDATE] Auth failed:", authError);
+      console.error("❌ [VALIDATE] Auth failed:", authError?.message);
       return new Response(JSON.stringify({ error: "Invalid authentication" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    console.log("🔍 [VALIDATE] User:", user.email);
+    console.log("🔍 [VALIDATE] User:", user.id);
 
     const { qr_code, event_id: expectedEventId } = await req.json();
     if (!qr_code) {
@@ -50,7 +50,7 @@ serve(async (req) => {
       });
     }
 
-    console.log("🔍 [VALIDATE] Scanning qr_code:", qr_code);
+    console.log("🔍 [VALIDATE] Scanning qr_code:", String(qr_code).slice(0, 12) + "…");
 
     // Find ticket by QR code using admin client (bypasses RLS)
     const { data: ticket, error: ticketError } = await supabaseAdmin
